@@ -15,34 +15,11 @@ const store = require('./lib/store');
 const auth = require('./lib/auth');
 const perm = require('./lib/perm');
 
+const portLib = require('./lib/port');
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DEFAULT_PORT = 8081;
-function validPort(n) { return typeof n === 'number' && n > 0 && n < 65536 && Math.floor(n) === n; }
-function readConfig() {
-  const f = path.join(ROOT, 'config.json');
-  try {
-    if (!fs.existsSync(f)) return {};
-    const txt = fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '');
-    const o = JSON.parse(txt);
-    return o && typeof o === 'object' ? o : {};
-  } catch (e) {
-    console.error('[启程] config.json 解析失败，已忽略（使用默认配置）：' + (e && e.message));
-    return {};
-  }
-}
-const CONFIG = readConfig();
-const PORT_INFO = (function () {
-  const idx = process.argv.findIndex(function (a) { return a === '--port' || a === '-p'; });
-  if (idx > 0) { const n = Number(process.argv[idx + 1]); if (validPort(n)) return { port: n, from: '--port 参数' }; }
-  if (process.env.PORT) { const n = Number(process.env.PORT); if (validPort(n)) return { port: n, from: 'PORT 环境变量' }; }
-  if (CONFIG.port !== undefined && CONFIG.port !== null && CONFIG.port !== '') {
-    const n = Number(CONFIG.port);
-    if (validPort(n)) return { port: n, from: 'config.json' };
-    console.error('[启程] config.json 的 port 无效（' + CONFIG.port + '），已使用默认端口 ' + DEFAULT_PORT);
-  }
-  return { port: DEFAULT_PORT, from: '默认' };
-})();
+const PORT_INFO = portLib.resolvePort(ROOT, process.argv, process.env);
+if (PORT_INFO.warn && PORT_INFO.warn.length) PORT_INFO.warn.forEach(function (w) { console.error('[启程] ' + w); });
 const PORT = PORT_INFO.port;
 const MAX_BODY = 12 * 1024 * 1024;
 
@@ -72,17 +49,23 @@ function bootstrap() {
   const db = store.init();
   if (!db.roles || !db.roles.length) { db.roles = perm.defaultRoles(); store.saveDb(); }
   if (!db.users || !db.users.length) {
+    const initPw = U.randPassword(12);
     const admin = {
       id: U.uid('u'), name: '系统管理员', account: 'admin', email: '',
       roleKey: 'admin', status: 'active', mustChange: true,
-      pwHash: auth.hashPassword('Qicheng2026'), createdAt: U.nowIso(), createdBy: null, lastLogin: null, lastIp: ''
+      pwHash: auth.hashPassword(initPw), createdAt: U.nowIso(), createdBy: null, lastLogin: null, lastIp: ''
     };
     db.users.push(admin);
     store.saveDb();
-    const info = '启程 初始管理员账号\n账号：admin\n初始密码：Qicheng2026\n首次登录必须修改密码。\n生成时间：' + U.nowIso() + '\n';
+    const info = '启程 初始管理员账号\n账号：admin\n初始密码：' + initPw + '\n首次登录必须修改密码。\n生成时间：' + U.nowIso() + '\n';
     try { fs.writeFileSync(path.join(ROOT, '部署结果.txt'), info, 'utf8'); } catch (e) {}
-    console.log('[启程] 已创建初始管理员账号 admin / Qicheng2026（首次登录强制改密）');
+    console.log('[启程] 已创建初始管理员账号 admin / ' + initPw + '（首次登录强制改密，同时写入 部署结果.txt）');
+  } else {
+    const adm = db.users.filter(function (u) { return u.account === 'admin'; })[0];
+    const changed = adm && adm.mustChange === false;
+    console.log('[启程] 检测到已有用户数据（' + db.users.length + ' 个账号），保留现有账号与密码，不重置管理员' + (changed ? '（admin 已修改过密码）' : ''));
   }
+
   if (!db.projects || !db.projects.length) {
     const pid = 'p_default';
     db.projects.push({ id: pid, name: '默认项目', desc: '首个项目', color: '#2F5597', createdAt: U.nowIso() });

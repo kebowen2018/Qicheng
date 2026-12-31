@@ -4,9 +4,18 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const http = require('http');
+const fs = require('fs');
 
 const PORT = Number(process.argv[2]) || 8199;
 const BASE = 'http://127.0.0.1:' + PORT;
+// 初始管理员密码由首次启动随机生成并写入 部署结果.txt（每次全新部署不同）
+function initAdminPw() {
+  const f = path.join(__dirname, '..', '部署结果.txt');
+  if (!fs.existsSync(f)) throw new Error('未找到 部署结果.txt：请用全新的 data/ 目录运行冒烟测试');
+  const m = fs.readFileSync(f, 'utf8').match(/初始密码：(\S+)/);
+  if (!m) throw new Error('无法从 部署结果.txt 读取初始密码');
+  return m[1];
+}
 let pass = 0, fail = 0;
 function ok(cond, name, extra) {
   if (cond) { pass++; console.log('  PASS ' + name); }
@@ -61,11 +70,12 @@ async function main() {
 
   try {
     console.log('== 1. 登录 / 首次改密');
-    let a = await login('admin', 'Qicheng2026');
+    const INIT_PW = initAdminPw();
+  let a = await login('admin', INIT_PW);
     ok(a.r.mustChange === true, '初始管理员首次登录要求改密');
     let blocked = await request('GET', '/api/users', undefined, a.jar.c);
     ok(blocked.status === 403 && blocked.json.code === 'MUST_CHANGE', '未改密前不能访问业务接口');
-    await api('POST', '/api/auth/change-password', { oldPassword: 'Qicheng2026', newPassword: 'Admin#2026' }, a.jar);
+    await api('POST', '/api/auth/change-password', { oldPassword: INIT_PW, newPassword: 'Admin#2026' }, a.jar);
     let me = await api('GET', '/api/auth/me', undefined, a.jar);
     ok(me.user.account === 'admin' && me.mustChange === false, '改密后进入系统');
     let bad = await request('POST', '/api/auth/login', { account: 'admin', password: 'wrong-pass1' }, '');

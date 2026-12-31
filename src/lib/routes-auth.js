@@ -83,6 +83,13 @@ module.exports = function (route, ApiError) {
     ctx.user.pwHash = auth.hashPassword(newPw);
     ctx.user.mustChange = false;
     store.saveDb();
+    // 管理员改密成功后清掉初始密码文件，避免旧初始密码残留在目录里造成误解（不影响已有数据）
+    if (ctx.user.account === 'admin') {
+      try {
+        const infoFile = path.join(__dirname, '..', '..', '部署结果.txt');
+        if (fs.existsSync(infoFile)) fs.unlinkSync(infoFile);
+      } catch (e) {}
+    }
     auth.revokeAllExceptUser(ctx.user.id, ctx.session ? ctx.session.id : null);
     ctx.audit('auth', '修改密码', '账号 ' + ctx.user.account);
     ctx.ok({ ok: true });

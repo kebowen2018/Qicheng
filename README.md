@@ -20,10 +20,12 @@ node src/server.js            # 默认端口 8081，可修改根目录 config.js
 首次启动会自动：
 
 1. 生成 `data/`（`db.json`、`projects/`、`backups/`、`attachments/`、`secret.key`）与 `部署结果.txt`；
-2. 创建初始管理员 **admin / Qicheng2026**（首次登录强制改密）；
+2. 创建初始管理员 **admin**，初始密码为 12 位随机字符（写入本目录 `部署结果.txt` 并在控制台输出；首次登录强制改密；初始化后重启服务不会重置）；
 3. 跑 10 次 scrypt 哈希计时并写入 `data/db.json` 的 `settings.hashBench`（RK-06）；如耗时不可接受，可在 `data/db.json` 的 `settings.hashAlgo` 改为 `pbkdf2`（对新密码与重置密码生效）。
 
-Windows 部署：双击 `一键部署.bat`（检测 Node、注册 NSSM 服务 `Qicheng`）；或 `start.bat` 前台运行；`install-service.bat` 单独注册服务；管理员忘密码时在部署机运行 `reset-admin.bat`。
+Windows 部署：双击 `一键部署.bat`（检测 Node → 有 NSSM 时注册服务 `Qicheng`，没有时自动新开服务窗口 → 轮询等待就绪 → 打印访问地址与管理员账号信息）。
+
+> 重复部署不会重置任何账号：已有 `data/` 时只打印「检测到已有数据：保留现有账号与密码，不重置管理员」；管理员改密成功后 `部署结果.txt` 会自动删除，旧初始密码不再显示。确需重置管理员密码时手动运行 `reset-admin.bat`（或 `node scripts/reset-admin.js`）。也可 `start.bat` 前台运行、`install-service.bat` 单独注册服务。
 
 ## 文件清单
 
@@ -45,6 +47,7 @@ src/
     store.js            存储层：data/db.json（全局）+ data/projects/<id>.json（每项目一文件）
     auth.js             scrypt/pbkdf2 哈希、签名会话 Cookie、登录锁定、计时
     perm.js             24 个权限点、5 个内置角色默认配置、数据范围判断
+    port.js             端口解析（--port > PORT > config.json > 8081），server 与脚本共用
     routes-auth.js      登录/改密、用户管理、CSV 导入、角色与权限、操作日志、备份恢复、meta
     routes-work.js      任务、需求、缺陷、用例、迭代版本、成员视角、通知、搜索、CSV 导出
     routes-admin.js     字段与流程只读说明
@@ -60,7 +63,12 @@ src/
     js/views-other.js   成员视角（五张卡下钻）
 scripts/
   smoke.js              接口冒烟测试（75+ 断言，覆盖缺陷完整闭环、权限、备份等）
-  reset-admin.js        部署机重置管理员密码
+  reset-admin.js        部署机重置管理员密码（仅手动运行）
+  port-info.js          输出当前生效端口
+  wait-ready.js         轮询等待服务就绪（一键部署使用）
+  net-info.js           打印本机与局域网访问地址
+  show-account.js       打印管理员账号信息（已改密时不再回显旧初始密码）
+  deploy-msg.js         批处理中文提示统一输出（批处理内只保留 ASCII 命令）
 data/                   运行数据（已 gitignore）
 ```
 
@@ -95,9 +103,11 @@ node scripts/smoke.js          # 会以独立端口启动服务，使用当前 d
 
 覆盖：登录与首次改密、用户管理约束、角色与权限（含管理员固定、自定义角色）、需求链路、缺陷完整闭环（提交→受理→修复→验证不通过→再提交→验证通过→重新打开→关闭）、关闭校验与撤销、统计与批量、用例执行与失败转缺陷、迭代版本、甘特任务、成员视角、通知、搜索、审计、备份恢复、CSV 导出、停用会话失效、权限即时生效。
 
+冒烟测试请在全新（无 `data/`）目录运行：初始管理员密码由首次启动随机生成并写入 `部署结果.txt`，脚本自动读取。
+
 已在真实 **Node 12（v12.22.12）** 下复验：接口冒烟 PASS 78 / FAIL 0，无头 Chrome 界面逐路由 0 报错；`settings.hashAlgo` 切到 `pbkdf2` 的降级路径亦通过。
 
-> 注意：`.bat` 必须是 CRLF 换行（cmd.exe 解析 LF 会失败），仓库已用 `.gitattributes` 固定；修改批处理后请勿转成 LF。如在无 `NODE_OPTIONS` 的干净环境运行则无需额外处理。
+> 批处理约束：`.bat` 必须 CRLF 换行，且只允许出现纯 ASCII 命令（cmd.exe 在 UTF-8 代码页下解析含中文多字节的批处理会出现行偏移错位，导致命令被截断执行）；所有中文提示由 `scripts/deploy-msg.js`、`wait-ready.js`、`show-account.js` 等 node 脚本输出。仓库已用 `.gitattributes`（`*.bat -text`）固定，修改时请保持。
 
 
 ## 已知取舍（待后续迭代）
