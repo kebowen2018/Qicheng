@@ -1,0 +1,14 @@
+{
+  "name": "qicheng",
+  "version": "1.0.0",
+  "private": true,
+  "description": "启程 · 一体化研发协同平台（零依赖，Node >= 12）",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "engines": {
+    "node": ">=12"
+  }
+}
