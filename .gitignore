@@ -1,6 +1,7 @@
 # 运行数据与日志
 data/
 logs/
+初始密码.txt
 部署结果.txt
 node_path.txt
 *.tmp

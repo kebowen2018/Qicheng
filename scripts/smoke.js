@@ -8,12 +8,12 @@ const fs = require('fs');
 
 const PORT = Number(process.argv[2]) || 8199;
 const BASE = 'http://127.0.0.1:' + PORT;
-// 初始管理员密码由首次启动随机生成并写入 部署结果.txt（每次全新部署不同）
+// 初始管理员密码由首次启动随机生成并写入 初始密码.txt（每次全新部署不同）
 function initAdminPw() {
-  const f = path.join(__dirname, '..', '部署结果.txt');
-  if (!fs.existsSync(f)) throw new Error('未找到 部署结果.txt：请用全新的 data/ 目录运行冒烟测试');
+  const f = path.join(__dirname, '..', '初始密码.txt');
+  if (!fs.existsSync(f)) throw new Error('未找到 初始密码.txt：请用全新的 data/ 目录运行冒烟测试');
   const m = fs.readFileSync(f, 'utf8').match(/初始密码：(\S+)/);
-  if (!m) throw new Error('无法从 部署结果.txt 读取初始密码');
+  if (!m) throw new Error('无法从 初始密码.txt 读取初始密码');
   return m[1];
 }
 let pass = 0, fail = 0;

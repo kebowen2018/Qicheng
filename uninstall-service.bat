@@ -2,8 +2,8 @@
 rem ==========================================================================
 rem Qicheng - stop and remove the Windows service "Qicheng"
 rem Usage: right click -> "Run as administrator"
-rem Data (data) and logs (logs) are kept. Pure ASCII on purpose; Chinese
-rem messages come from scripts\deploy-msg.js.
+rem Data (data) and logs (logs) are kept.
+rem Pure ASCII on purpose; Chinese messages come from scripts\deploy-msg.js.
 rem ==========================================================================
 chcp 65001 >nul
 setlocal EnableExtensions
@@ -25,12 +25,18 @@ if not defined NSSM set "NSSM=%APPDIR%\vendor\nssm\win32\nssm.exe"
 if not exist "%NSSM%" node scripts\ensure-nssm.js >nul 2>&1
 if not exist "%NSSM%" goto nonssm
 
-call "%NSSM%" status %SVCN% >nul 2>&1
+call sc query %SVCN% >nul 2>&1
 if errorlevel 1 goto none
+call net stop %SVCN% >nul 2>&1
 call "%NSSM%" stop %SVCN% >nul 2>&1
 call "%NSSM%" remove %SVCN% confirm >nul 2>&1
-if errorlevel 1 goto fail
-node scripts\stop-existing.js >nul 2>&1
+call sc query %SVCN% >nul 2>&1
+if errorlevel 1 goto removed
+call sc delete %SVCN% >nul 2>&1
+call sc query %SVCN% >nul 2>&1
+if not errorlevel 1 goto fail
+:removed
+node scripts\stop-old.js >nul 2>&1
 netsh advfirewall firewall delete rule name="Qicheng" >nul 2>&1
 if exist "%APPDIR%\node_path.txt" del "%APPDIR%\node_path.txt" >nul 2>&1
 node scripts\deploy-msg.js uninst-done

@@ -86,7 +86,7 @@ module.exports = function (route, ApiError) {
     // 管理员改密成功后清掉初始密码文件，避免旧初始密码残留在目录里造成误解（不影响已有数据）
     if (ctx.user.account === 'admin') {
       try {
-        const infoFile = path.join(__dirname, '..', '..', '部署结果.txt');
+        const infoFile = path.join(__dirname, '..', '..', '初始密码.txt');
         if (fs.existsSync(infoFile)) fs.unlinkSync(infoFile);
       } catch (e) {}
     }

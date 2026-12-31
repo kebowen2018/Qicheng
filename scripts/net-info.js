@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-/* 打印访问地址（本机 + 局域网），端口取当前生效配置 */
+/* 打印访问地址（本机 + 局域网），端口取当前生效配置；设置 QC_ARCHIVE 时同时追加到归档文件 */
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const portLib = require('../src/lib/port');
@@ -19,4 +20,9 @@ Object.keys(ifs).forEach(function (name) {
     out.push('  局域网访问：http://' + a.address + ':' + port);
   });
 });
-console.log(out.join('\n'));
+const text = out.join('\n');
+console.log(text);
+const arc = process.env.QC_ARCHIVE;
+if (arc) {
+  try { fs.appendFileSync(arc, out.join('\r\n') + '\r\n', 'utf8'); } catch (e) {}
+}

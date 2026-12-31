@@ -22,6 +22,8 @@ const PORT_INFO = portLib.resolvePort(ROOT, process.argv, process.env);
 if (PORT_INFO.warn && PORT_INFO.warn.length) PORT_INFO.warn.forEach(function (w) { console.error('[启程] ' + w); });
 const PORT = PORT_INFO.port;
 const MAX_BODY = 12 * 1024 * 1024;
+const VERSION = require(path.join(ROOT, 'package.json')).version;
+const STARTED_AT = new Date().toISOString();
 
 function ApiError(code, msg, status) { this.code = code; this.message = msg; this.status = status || 400; }
 function fail(msg, status, code) { throw new ApiError(code || 'ERR', msg, status || 400); }
@@ -58,8 +60,8 @@ function bootstrap() {
     db.users.push(admin);
     store.saveDb();
     const info = '启程 初始管理员账号\n账号：admin\n初始密码：' + initPw + '\n首次登录必须修改密码。\n生成时间：' + U.nowIso() + '\n';
-    try { fs.writeFileSync(path.join(ROOT, '部署结果.txt'), info, 'utf8'); } catch (e) {}
-    console.log('[启程] 已创建初始管理员账号 admin / ' + initPw + '（首次登录强制改密，同时写入 部署结果.txt）');
+    try { fs.writeFileSync(path.join(ROOT, '初始密码.txt'), info, 'utf8'); } catch (e) {}
+    console.log('[启程] 已创建初始管理员账号 admin / ' + initPw + '（首次登录强制改密，同时写入 初始密码.txt）');
   } else {
     const adm = db.users.filter(function (u) { return u.account === 'admin'; })[0];
     const changed = adm && adm.mustChange === false;
@@ -200,6 +202,15 @@ bootstrap();
 require('./lib/routes-auth')(route, ApiError);
 require('./lib/routes-work')(route, ApiError);
 require('./lib/routes-admin')(route, ApiError);
+
+/* 部署校验用版本/运行信息（公开，不含任何业务数据；与旧看板 /api/version 对应） */
+route('GET', '/api/version', function (ctx) {
+  ctx.ok({
+    name: 'qicheng', version: VERSION, build: VERSION, pid: process.pid, port: PORT,
+    startedAt: STARTED_AT, appDir: ROOT, dataDir: path.join(ROOT, 'data'),
+    node: process.version, serviceMode: process.env.QICHENG_SERVICE === '1'
+  });
+}, { public: true });
 
 const server = http.createServer(handle);
 server.listen(PORT, function () { console.log('[启程] 服务已启动：http://localhost:' + PORT + '（端口来源：' + PORT_INFO.from + '）'); });

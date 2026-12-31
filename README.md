@@ -19,20 +19,19 @@ node src/server.js            # 默认端口 8081，可修改根目录 config.js
 
 首次启动会自动：
 
-1. 生成 `data/`（`db.json`、`projects/`、`backups/`、`attachments/`、`secret.key`）与 `部署结果.txt`；
-2. 创建初始管理员 **admin**，初始密码为 12 位随机字符（写入本目录 `部署结果.txt` 并在控制台输出；首次登录强制改密；初始化后重启服务不会重置）；
+1. 生成 `data/`（`db.json`、`projects/`、`backups/`、`attachments/`、`secret.key`）与 `初始密码.txt`；
+2. 创建初始管理员 **admin**，初始密码为 12 位随机字符（写入本目录 `初始密码.txt` 并在控制台输出；首次登录强制改密；初始化后重启服务不会重置）；
 3. 跑 10 次 scrypt 哈希计时并写入 `data/db.json` 的 `settings.hashBench`（RK-06）；如耗时不可接受，可在 `data/db.json` 的 `settings.hashAlgo` 改为 `pbkdf2`（对新密码与重置密码生效）。
 
-Windows 部署（推荐）：双击 `一键部署.bat`，脚本会自动请求管理员权限（UAC）并把启程注册为 **Windows 服务 `Qicheng`**（内置 NSSM 2.24，位于 `vendor\nssm`，无需另装）：
+Windows 部署（推荐）：双击 `一键部署.bat`（流程与旧看板 ProjectGanttBoard 的一键部署一致）：
 
-- 服务开机自启、后台无窗口运行，进程退出自动重启；日志写入 `logs\service.log`（单文件 1MB 自动轮转）；
-- 注册前先停止本目录占用的旧启程实例（仅限 node 运行 `server.js` 的进程）；端口被其他程序占用时直接中止并提示改端口或关闭占用程序；
-- 自动添加防火墙入站规则 `Qicheng`（放行 TCP 端口），方便局域网访问；
-- 就绪后打印本机 / 局域网访问地址与管理员账号信息；命令行窗口关闭不影响服务；
-- 服务管理：`net start Qicheng` / `net stop Qicheng`，或「服务」管理器；卸载服务运行 `uninstall-service.bat`（保留 `data/` 与 `logs/`）；右键 `install-service.bat` 可单独注册 / 更新服务；
-- 未取得管理员权限或服务注册失败时自动退回「前台窗口」模式（标题 `Qicheng Server`，关闭窗口即停止），并提示如何改用服务模式。
+1. **入口 `一键部署.bat`**：自动请求管理员权限（UAC），随后用 `cmd /k` 运行 `deploy.bat`，窗口不会自动关闭（成功、未完全成功、检查失败或中途出错都停在结果上）；直接运行 `deploy.bat` 执行同一套部署，结束时按任意键退出。
+2. **`deploy.bat` 检查 → 安装 → 校验 → 存档**：先做 5 项前置检查（管理员权限、Node.js 与核心文件、数据目录与管理员账号、内置 NSSM、端口配置），再用独立子进程调用 `install-service.bat`（完整明细写入 `logs\install-detail.log` 并直接显示在窗口）；随后逐项校验服务 `RUNNING`、开机自启动 `AUTO_START`、端口正在监听、版本接口 `GET /api/version`，打印访问地址、局域网地址与管理员账号信息，并把与窗口一致的清单存档到 `部署结果.txt`；最后给出「部署成功」或「部署未完全成功」及排查项（返回码 0 / 1）。
+3. **`install-service.bat` 四步**：停止旧实例（旧服务与本目录残留的 node 进程）→ 注册 **Windows 服务 `Qicheng`**（内置 NSSM 2.24，位于 `vendor\nssm`，无需另装）→ 防火墙放行 TCP 端口（规则名 `Qicheng`）→ 启动服务并等待就绪。
+4. **服务行为**：开机自启、后台无窗口运行、崩溃自动重启；日志写入 `logs\service.log`（单文件 1MB 自动轮转）；注册前先停止本目录旧启程实例（`scripts/stop-old.js`，只结束 node + `server.js` 实例；端口被其他程序占用时直接中止并提示改端口，不改动服务注册）；服务管理 `net start Qicheng` / `net stop Qicheng` 或「服务」管理器。
+5. **卸载与单独排障**：`uninstall-service.bat` 停止并移除服务、删除防火墙规则，保留 `data/` 与 `logs/`；右键 `install-service.bat` 可单独注册 / 更新服务（结束时输出服务名、端口、程序目录、日志与局域网地址）；`start.bat` 用于前台调试运行。
 
-> 重复部署不会重置任何账号：已有 `data/` 时只打印「检测到已有数据：保留现有账号与密码，不重置管理员」；管理员改密成功后 `部署结果.txt` 会自动删除，旧初始密码不再显示。确需重置管理员密码时手动运行 `reset-admin.bat`（或 `node scripts/reset-admin.js`）。`start.bat` 用于前台调试运行。
+> 重复部署不会重置任何账号：已有 `data/` 时只打印「检测到已有数据：保留现有账号与密码，不重置管理员」；初始密码写入 `初始密码.txt`，管理员改密成功后该文件自动删除，旧初始密码不再显示；`部署结果.txt` 是每次部署的清单存档（每次部署覆盖）。确需重置管理员密码时手动运行 `reset-admin.bat`（新初始密码重新写入 `初始密码.txt`，同时清空原会话与登录锁定）。
 
 ## 文件清单
 
@@ -69,14 +68,17 @@ src/
     js/views-admin.js   用户管理、角色与权限矩阵、字段与流程、数据与备份、操作日志
     js/views-other.js   成员视角（五张卡下钻）
 scripts/
-  smoke.js              接口冒烟测试（75+ 断言，覆盖缺陷完整闭环、权限、备份等）
-  reset-admin.js        部署机重置管理员密码（仅手动运行）
+  smoke.js              接口冒烟测试（78 项断言，覆盖缺陷完整闭环、权限、备份等）
+  reset-admin.js        部署机重置管理员密码（仅手动运行，新密码写入 初始密码.txt）
   port-info.js          输出当前生效端口
-  wait-ready.js         轮询等待服务就绪（一键部署使用）
+  wait-ready.js         轮询 /api/version 等待服务就绪（安装服务脚本使用）
+  version-check.js      读取 /api/version 写入 logs\version.tmp（一键部署校验与存档）
   net-info.js           打印本机与局域网访问地址
-  show-account.js       打印管理员账号信息（已改密时不再回显旧初始密码）
-  deploy-msg.js         批处理中文提示统一输出（批处理内只保留 ASCII 命令）
-  stop-existing.js      注册服务前停止占用本项目端口的旧启程实例（非启程程序占用时不强杀）
+  show-account.js       打印管理员账号信息（已改密时不再回显旧初始密码；兼容旧版 部署结果.txt）
+  deploy-msg.js         批处理中文提示统一输出 + 部署清单临时归档（批处理内只保留 ASCII 命令）
+  print-detail.js       把 logs\install-detail.log 全文显示到窗口并写入部署清单
+  deploy-report.js      汇总窗口内容生成 部署结果.txt 存档
+  stop-old.js           停止旧启程实例 / 检查端口占用（--check 只检查；非启程程序占用返回 3 不强杀）
   ensure-nssm.js        无 .exe 时从 vendor/nssm/*/*.exe.b64 还原 NSSM 二进制（安装/卸载服务脚本自动调用）
 vendor/nssm/            内置 NSSM 2.24（win64 / win32，公开领域授权）；Git 以 *.exe.b64 保存，发布包直接带 .exe
 logs/                   服务日志 service.log（已 gitignore）
@@ -114,11 +116,11 @@ node scripts/smoke.js          # 会以独立端口启动服务，使用当前 d
 
 覆盖：登录与首次改密、用户管理约束、角色与权限（含管理员固定、自定义角色）、需求链路、缺陷完整闭环（提交→受理→修复→验证不通过→再提交→验证通过→重新打开→关闭）、关闭校验与撤销、统计与批量、用例执行与失败转缺陷、迭代版本、甘特任务、成员视角、通知、搜索、审计、备份恢复、CSV 导出、停用会话失效、权限即时生效。
 
-冒烟测试请在全新（无 `data/`）目录运行：初始管理员密码由首次启动随机生成并写入 `部署结果.txt`，脚本自动读取。
+冒烟测试请在全新（无 `data/`）目录运行：初始管理员密码由首次启动随机生成并写入 `初始密码.txt`，脚本自动读取。
 
 已在真实 **Node 12（v12.22.12）** 下复验：接口冒烟 PASS 78 / FAIL 0，无头 Chrome 界面逐路由 0 报错；`settings.hashAlgo` 切到 `pbkdf2` 的降级路径亦通过。
 
-服务模式脚本（`一键部署.bat` / `install-service.bat` / `uninstall-service.bat`）已用 NSSM 测试桩在 Node 12 + 真实 cmd 下跑通：注册顺序与参数、端口被其他程序占用时中止、NSSM 缺失时回退前台窗口、卸载清理；NSSM 真实注册服务需在目标 Windows 机器上执行（开发环境沙盒会拦截 nssm.exe）。
+服务模式部署链路（`一键部署.bat` → `deploy.bat` → `install-service.bat` / `uninstall-service.bat`）已用测试桩（nssm / sc / net）在 Node 12 + 真实 cmd 下跑通：全新目录首次部署（入口 `cmd /k` 保持窗口、退出码 0、服务 RUNNING、端口监听、版本接口 `serviceMode: true`、初始密码写入 `初始密码.txt`、清单存档 `部署结果.txt`）、已有数据重复部署（保留密码不重置、服务覆盖注册）、端口被其他程序占用（返回码 4、中止注册且不改动服务注册、不结束占用进程）、单独运行 `install-service.bat`（交互模式输出 `[OK]` 摘要）、`uninstall-service.bat`（运行中服务被停止并释放端口、注册移除；未安装时提示无需卸载）；`smoke.js` 在部署后的数据目录回归 **PASS 78 / FAIL 0**，改密后 `初始密码.txt` 自动删除，`reset-admin.js` 重新生成。NSSM 真实注册服务需在目标 Windows 机器上执行（开发环境沙盒会拦截 nssm.exe）。
 
 > 批处理约束：`.bat` 必须 CRLF 换行，且只允许出现纯 ASCII 命令（cmd.exe 在 UTF-8 代码页下解析含中文多字节的批处理会出现行偏移错位，导致命令被截断执行）；所有中文提示由 `scripts/deploy-msg.js`、`wait-ready.js`、`show-account.js` 等 node 脚本输出。仓库已用 `.gitattributes`（`*.bat -text`）固定，修改时请保持。
 

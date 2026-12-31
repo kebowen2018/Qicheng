@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* 等待启程服务就绪：轮询 http://127.0.0.1:<port>/api/meta
+/* 等待启程服务就绪：轮询 http://127.0.0.1:<port>/api/version
    用法：node scripts/wait-ready.js [超时秒数，默认 40]
    退出码：0 已就绪 / 1 超时未就绪 */
 const http = require('http');
@@ -27,7 +27,7 @@ function finish(ok) {
 
 function probe() {
   if (done) return;
-  const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/meta', timeout: 1500 }, function (res) {
+  const req = http.get({ host: '127.0.0.1', port: PORT, path: '/api/version', timeout: 1500 }, function (res) {
     res.resume();
     if (res.statusCode && res.statusCode < 500) return finish(true);
     retry();

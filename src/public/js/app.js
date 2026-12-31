@@ -56,7 +56,7 @@
       '<button type="submit" class="btn btn-pri" id="lg-btn" style="width:100%;height:36px;justify-content:center">登录</button>' +
       '</form>' +
       '<div id="lg-forgot-box" class="login-hint hidden">忘记密码请<b>联系管理员在「设置 → 用户管理」重置</b>；管理员忘记密码时在部署机运行 <code>reset-admin.bat</code>，重置后首次登录必须改密。</div>' +
-      '<div class="login-hint">首次部署：管理员账号 <b>admin</b>，初始密码见部署窗口与 <code>部署结果.txt</code>，首次登录必须修改密码。</div>' +
+      '<div class="login-hint">首次部署：管理员账号 <b>admin</b>，初始密码见部署窗口与 <code>初始密码.txt</code>，首次登录必须修改密码。</div>' +
       '<div class="sub" style="text-align:center;margin-top:14px">启程 v1.0.0</div>' +
       '</div></div></div>';
     var form = document.getElementById('login-form');

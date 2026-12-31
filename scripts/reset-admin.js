@@ -27,7 +27,7 @@ db.sessions = (db.sessions || []).filter(function (s) { return s.userId !== user
 if (db.locks && db.locks[user.account.toLowerCase()]) delete db.locks[user.account.toLowerCase()];
 store.saveDb();
 try {
-  fs.writeFileSync(path.join(__dirname, '..', '部署结果.txt'), '启程 管理员密码已重置\n账号：' + user.account + '\n新初始密码：' + pw + '\n首次登录必须修改密码。\n生成时间：' + U.nowIso() + '\n', 'utf8');
+  fs.writeFileSync(path.join(__dirname, '..', '初始密码.txt'), '启程 管理员密码已重置\n账号：' + user.account + '\n新初始密码：' + pw + '\n首次登录必须修改密码。\n生成时间：' + U.nowIso() + '\n', 'utf8');
 } catch (e) {}
 console.log('已重置管理员账号：' + user.account + '（' + user.name + '）');
 console.log('新的初始密码：' + pw);
