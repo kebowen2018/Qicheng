@@ -154,7 +154,7 @@
         row.querySelector('[data-act="del"]').onclick = function () {
           if (!cur) return;
           UI.confirm({
-            title: '删除' + kindLabels[kind], text: '将删除' + kindLabels[kind] + '「' + cur.name + '」，并从所有已关联的需求 / 缺陷 / 用例上移除。删除后不可恢复。',
+            title: '删除' + kindLabels[kind], text: '将删除' + kindLabels[kind] + '「' + cur.name + '」，并从所有已关联的需求 / BUG / 用例上移除。删除后不可恢复。',
             okText: '删除', danger: true,
             onOk: function () {
               return API.del('/api/taxonomy/' + kind + '/' + id).then(function (d) {

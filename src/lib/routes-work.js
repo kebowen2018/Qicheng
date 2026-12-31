@@ -1,5 +1,5 @@
 'use strict';
-/* 业务接口：甘特任务、需求、缺陷、用例、迭代与版本、成员视角、通知、搜索、导出 */
+/* 业务接口：甘特任务、需求、BUG、用例、迭代与版本、成员视角、通知、搜索、导出 */
 const fs = require('fs');
 const path = require('path');
 const U = require('./util');
@@ -12,7 +12,7 @@ module.exports = function (route, ApiError) {
   function isOverdue(b) { return openBug(b) && b.dueDate && b.dueDate < U.today(); }
   function userName(ctx, id) { if (!id) return ''; const u = ctx.findUser(id); return u ? u.name : ''; }
 
-  /* 标签 / 模块：只保留本项目内存在的 id；旧数据兼容（缺陷历史上用 tags 存标签） */
+  /* 标签 / 模块：只保留本项目内存在的 id；旧数据兼容（BUG历史上用 tags 存标签） */
   function cleanTagIds(p, arr) {
     if (!Array.isArray(arr)) return [];
     const out = [];
@@ -213,7 +213,7 @@ module.exports = function (route, ApiError) {
     if (!r) ctx.fail('需求不存在', 404);
     if (ctx.body.confirmCode !== r.code) ctx.fail('请输入需求编号「' + r.code + '」确认删除');
     const linked = p.bugs.filter(function (b) { return b.reqId === r.id; }).length + p.tasks.filter(function (t) { return t.reqId === r.id; }).length + p.cases.filter(function (c) { return c.reqId === r.id; }).length;
-    if (linked > 0) ctx.fail('该需求仍有 ' + linked + ' 个关联对象（任务 / 缺陷 / 用例），请先解除关联');
+    if (linked > 0) ctx.fail('该需求仍有 ' + linked + ' 个关联对象（任务 / BUG / 用例），请先解除关联');
     p.requirements = p.requirements.filter(function (x) { return x.id !== r.id; });
     ctx.saveProject(p);
     ctx.audit('data', '删除需求', r.code + ' ' + r.title);
@@ -320,7 +320,7 @@ module.exports = function (route, ApiError) {
     });
   }
 
-  /* ================= 缺陷 ================= */
+  /* ================= BUG ================= */
   function bugStats(p) {
     const bugs = p.bugs;
     return {
@@ -402,7 +402,7 @@ module.exports = function (route, ApiError) {
   route('GET', '/api/bugs/:id', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
+    if (!b) ctx.fail('BUG不存在', 404);
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   }, { perm: 'bug.view' });
 
@@ -429,7 +429,7 @@ module.exports = function (route, ApiError) {
     const p = ctx.project();
     const b = ctx.body;
     const title = U.trimStr(b.title, 120);
-    if (!title) ctx.fail('请填写缺陷标题');
+    if (!title) ctx.fail('请填写BUG标题');
     if (String(b.title || '').length > 120) ctx.fail('标题最多 120 字');
     const now = U.nowIso();
     const bug = {
@@ -454,19 +454,19 @@ module.exports = function (route, ApiError) {
     if (Array.isArray(b.attachments) && b.attachments.length) bug.attachments = saveAttachments(ctx, bug.id, b.attachments);
     p.bugs.push(bug);
     ctx.saveProject(p);
-    ctx.audit('data', '新建缺陷', bug.code + ' ' + bug.title);
-    if (bug.assigneeId) store.notify(bug.assigneeId, '缺陷 ' + bug.code + ' 已指派给你：' + bug.title, 'bug', '#/bugs?id=' + bug.id);
-    else notifyManagers(ctx, '新缺陷 ' + bug.code + ' 待分诊：' + bug.title, 'bug', '#/bugs?id=' + bug.id);
+    ctx.audit('data', '新建BUG', bug.code + ' ' + bug.title);
+    if (bug.assigneeId) store.notify(bug.assigneeId, 'BUG ' + bug.code + ' 已指派给你：' + bug.title, 'bug', '#/bugs?id=' + bug.id);
+    else notifyManagers(ctx, '新BUG ' + bug.code + ' 待分诊：' + bug.title, 'bug', '#/bugs?id=' + bug.id);
     ctx.ok({ bug: enrichBug(ctx, p, bug) });
   }, { perm: 'bug.create' });
 
   route('PUT', '/api/bugs/:id', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
-    if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b)) ctx.fail('只能编辑指派给自己的缺陷', 403);
+    if (!b) ctx.fail('BUG不存在', 404);
+    if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b)) ctx.fail('只能编辑指派给自己的BUG', 403);
     const body = ctx.body;
-    if (body.title !== undefined) { const t = U.trimStr(body.title, 120); if (!t) ctx.fail('请填写缺陷标题'); b.title = t; }
+    if (body.title !== undefined) { const t = U.trimStr(body.title, 120); if (!t) ctx.fail('请填写BUG标题'); b.title = t; }
     if (body.desc !== undefined) b.desc = U.trimStr(body.desc, 5000);
     if (body.steps !== undefined) b.steps = U.trimStr(body.steps, 5000);
     if (body.severity !== undefined && ['致命', '严重', '一般', '轻微', '待评'].indexOf(body.severity) >= 0) b.severity = body.severity;
@@ -484,18 +484,18 @@ module.exports = function (route, ApiError) {
     }
     b.updatedAt = U.nowIso();
     ctx.saveProject(p);
-    ctx.audit('data', '编辑缺陷', b.code + ' ' + b.title);
+    ctx.audit('data', '编辑BUG', b.code + ' ' + b.title);
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   }, { perm: 'bug.edit' });
 
   route('DELETE', '/api/bugs/:id', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
-    if (ctx.body.confirmCode !== b.code) ctx.fail('请输入缺陷编号「' + b.code + '」确认删除');
+    if (!b) ctx.fail('BUG不存在', 404);
+    if (ctx.body.confirmCode !== b.code) ctx.fail('请输入BUG编号「' + b.code + '」确认删除');
     p.bugs = p.bugs.filter(function (x) { return x.id !== b.id; });
     ctx.saveProject(p);
-    ctx.audit('data', '删除缺陷', b.code + ' ' + b.title);
+    ctx.audit('data', '删除BUG', b.code + ' ' + b.title);
     ctx.ok({ ok: true });
   }, { perm: 'bug.delete' });
 
@@ -508,7 +508,7 @@ module.exports = function (route, ApiError) {
   route('GET', '/api/bugs/:id/attachments/:aid', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
+    if (!b) ctx.fail('BUG不存在', 404);
     const a = (b.attachments || []).filter(function (x) { return x.id === ctx.params.aid; })[0];
     if (!a) ctx.fail('附件不存在', 404);
     const file = path.join(store.getAttachDir(), b.id, a.file);
@@ -524,11 +524,11 @@ module.exports = function (route, ApiError) {
     ctx.res.end(fs.readFileSync(file));
   }, { perm: 'bug.view' });
 
-  /* 缺陷状态流转 */
+  /* BUG状态流转 */
   route('POST', '/api/bugs/:id/action', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
+    if (!b) ctx.fail('BUG不存在', 404);
     const action = ctx.body.action;
     const note = U.trimStr(ctx.body.note, 500);
     const now = U.nowIso();
@@ -547,65 +547,65 @@ module.exports = function (route, ApiError) {
       b.assigneeId = assigneeId;
       if (from === '待分诊') { b.status = '待处理'; push('待处理', '受理并指派', { note: '指派给 ' + au.name }); }
       else { push('待处理', '指派', { note: '指派给 ' + au.name }); }
-      store.notify(assigneeId, '缺陷 ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      store.notify(assigneeId, 'BUG ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
     } else if (action === 'start') {
-      if (!ctx.can('bug.edit')) ctx.fail('没有编辑缺陷的权限', 403);
-      if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b) && b.assigneeId !== ctx.user.id) ctx.fail('只能处理指派给自己的缺陷', 403);
-      if (from !== '待处理') ctx.fail('仅待处理的缺陷可以开始修复');
+      if (!ctx.can('bug.edit')) ctx.fail('没有编辑BUG的权限', 403);
+      if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b) && b.assigneeId !== ctx.user.id) ctx.fail('只能处理指派给自己的BUG', 403);
+      if (from !== '待处理') ctx.fail('仅待处理的BUG可以开始修复');
       b.status = '修复中'; push('修复中', '开始修复');
     } else if (action === 'submitFix') {
-      if (!ctx.can('bug.edit')) ctx.fail('没有编辑缺陷的权限', 403);
-      if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b) && b.assigneeId !== ctx.user.id) ctx.fail('只能处理指派给自己的缺陷', 403);
-      if (from !== '修复中') ctx.fail('仅修复中的缺陷可以提交修复');
+      if (!ctx.can('bug.edit')) ctx.fail('没有编辑BUG的权限', 403);
+      if (!ctx.perm.scopeAllows(ctx.role, ctx.user, b) && b.assigneeId !== ctx.user.id) ctx.fail('只能处理指派给自己的BUG', 403);
+      if (from !== '修复中') ctx.fail('仅修复中的BUG可以提交修复');
       if (!note) ctx.fail('请填写修复说明');
       b.status = '待验证'; push('待验证', '提交修复');
-      notifyManagers(ctx, '缺陷 ' + b.code + ' 待验证：' + b.title, 'bug', '#/bugs?id=' + b.id);
-      store.notify(b.createdBy, '缺陷 ' + b.code + ' 已提交修复，待验证：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      notifyManagers(ctx, 'BUG ' + b.code + ' 待验证：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      store.notify(b.createdBy, 'BUG ' + b.code + ' 已提交修复，待验证：' + b.title, 'bug', '#/bugs?id=' + b.id);
     } else if (action === 'verifyPass') {
       if (!ctx.can('bug.verify')) ctx.fail('仅测试、项目经理或管理员可验证与关闭', 403);
-      if (from !== '待验证') ctx.fail('仅待验证的缺陷可以验证通过');
+      if (from !== '待验证') ctx.fail('仅待验证的BUG可以验证通过');
       const res = ctx.body.resolution || '已修复';
       if (['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此'].indexOf(res) < 0) ctx.fail('请选择有效的解决结果');
       b.status = '已关闭'; b.resolution = res; b.closedAt = now; b.closeNote = note;
       push('已关闭', '验证通过', { resolution: res });
-      store.notify(b.assigneeId, '缺陷 ' + b.code + ' 验证通过并关闭：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      store.notify(b.assigneeId, 'BUG ' + b.code + ' 验证通过并关闭：' + b.title, 'bug', '#/bugs?id=' + b.id);
     } else if (action === 'verifyFail') {
       if (!ctx.can('bug.verify')) ctx.fail('仅测试、项目经理或管理员可验证与关闭', 403);
-      if (from !== '待验证') ctx.fail('仅待验证的缺陷可以验证不通过');
+      if (from !== '待验证') ctx.fail('仅待验证的BUG可以验证不通过');
       if (!note) ctx.fail('验证不通过请填写原因');
       b.status = '修复中'; push('修复中', '验证不通过');
-      store.notify(b.assigneeId, '缺陷 ' + b.code + ' 验证不通过，已退回修复中：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      store.notify(b.assigneeId, 'BUG ' + b.code + ' 验证不通过，已退回修复中：' + b.title, 'bug', '#/bugs?id=' + b.id);
     } else if (action === 'close') {
-      if (!ctx.can('bug.verify')) ctx.fail('仅测试、项目经理或管理员可关闭缺陷', 403);
+      if (!ctx.can('bug.verify')) ctx.fail('仅测试、项目经理或管理员可关闭BUG', 403);
       if (['待分诊', '待处理', '待验证'].indexOf(from) < 0) ctx.fail('当前状态不能直接关闭');
       const res = ctx.body.resolution || '';
       const allowed = from === '待分诊' ? ['重复', '不采纳', '无法重现'] : ['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此'];
       if (allowed.indexOf(res) < 0) ctx.fail(from === '待分诊' ? '待分诊直接关闭的解决结果仅支持：重复 / 不采纳 / 无法重现' : '请选择解决结果');
-      if (!note) ctx.fail('关闭缺陷必须填写说明');
+      if (!note) ctx.fail('关闭BUG必须填写说明');
       b.status = '已关闭'; b.resolution = res; b.closedAt = now; b.closeNote = note;
       push('已关闭', '关闭', { resolution: res });
-      if (b.assigneeId) store.notify(b.assigneeId, '缺陷 ' + b.code + ' 已关闭（' + res + '）：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      if (b.assigneeId) store.notify(b.assigneeId, 'BUG ' + b.code + ' 已关闭（' + res + '）：' + b.title, 'bug', '#/bugs?id=' + b.id);
     } else if (action === 'reopen') {
       if (!ctx.can('bug.reopen')) ctx.fail('仅测试、项目经理或管理员可重新打开', 403);
-      if (from !== '已关闭') ctx.fail('仅已关闭的缺陷可以重新打开');
+      if (from !== '已关闭') ctx.fail('仅已关闭的BUG可以重新打开');
       if (!note) ctx.fail('重新打开必须填写原因');
       b.status = '待处理'; b.prevResolution = b.resolution; b.resolution = ''; b.closedAt = null;
       push('待处理', '重新打开');
-      if (b.assigneeId) store.notify(b.assigneeId, '缺陷 ' + b.code + ' 被重新打开：' + b.title + '（' + note + '）', 'bug', '#/bugs?id=' + b.id);
+      if (b.assigneeId) store.notify(b.assigneeId, 'BUG ' + b.code + ' 被重新打开：' + b.title + '（' + note + '）', 'bug', '#/bugs?id=' + b.id);
     } else {
       ctx.fail('不支持的操作');
     }
     b.updatedAt = now;
     ctx.saveProject(p);
-    ctx.audit('data', '缺陷流转', b.code + ' ' + action + '（' + from + ' → ' + b.status + '）');
+    ctx.audit('data', 'BUG流转', b.code + ' ' + action + '（' + from + ' → ' + b.status + '）');
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   });
 
   route('POST', '/api/bugs/:id/undo-close', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
-    if (b.status !== '已关闭' || !b.history || b.history[b.history.length - 1].op.indexOf('关闭') < 0 && b.history[b.history.length - 1].op.indexOf('通过') < 0) ctx.fail('该缺陷当前不可撤销关闭');
+    if (!b) ctx.fail('BUG不存在', 404);
+    if (b.status !== '已关闭' || !b.history || b.history[b.history.length - 1].op.indexOf('关闭') < 0 && b.history[b.history.length - 1].op.indexOf('通过') < 0) ctx.fail('该BUG当前不可撤销关闭');
     const last = b.history[b.history.length - 1];
     if (Date.now() - new Date(last.at).getTime() > 10000) ctx.fail('已超过可撤销时间（8 秒）');
     const to = last.from || '待处理';
@@ -613,14 +613,14 @@ module.exports = function (route, ApiError) {
     b.status = to; b.resolution = ''; b.closedAt = null;
     b.updatedAt = U.nowIso();
     ctx.saveProject(p);
-    ctx.audit('data', '撤销关闭缺陷', b.code);
+    ctx.audit('data', '撤销关闭BUG', b.code);
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   });
 
   route('POST', '/api/bugs/:id/comments', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
-    if (!b) ctx.fail('缺陷不存在', 404);
+    if (!b) ctx.fail('BUG不存在', 404);
     const text = U.trimStr(ctx.body.text, 1000);
     if (!text) ctx.fail('请填写评论内容');
     b.comments = b.comments || [];
@@ -630,13 +630,13 @@ module.exports = function (route, ApiError) {
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   }, { perm: 'bug.view' });
 
-  /* 批量操作：受理并指派 / 指派（已受理未关闭的缺陷改负责人）/ 关闭；dryRun 仅统计影响条数用于二次确认 */
+  /* 批量操作：受理并指派 / 指派（已受理未关闭的BUG改负责人）/ 关闭；dryRun 仅统计影响条数用于二次确认 */
   route('POST', '/api/bugs/batch', function (ctx) {
     const p = ctx.project();
     const ids = Array.isArray(ctx.body.ids) ? ctx.body.ids : [];
     const action = ctx.body.action;
     const dry = !!ctx.body.dryRun;
-    if (!ids.length) ctx.fail('请先选择缺陷');
+    if (!ids.length) ctx.fail('请先选择BUG');
     if (['accept', 'assign', 'close'].indexOf(action) < 0) ctx.fail('不支持的操作');
     const now = U.nowIso();
     let n = 0, skipped = 0;
@@ -652,7 +652,7 @@ module.exports = function (route, ApiError) {
         b.history.push({ at: now, by: ctx.user.name, from: '待分诊', to: '待处理', op: '批量受理并指派', note: '指派给 ' + au.name + (U.isDateStr(ctx.body.dueDate) ? '，应完成日期 ' + ctx.body.dueDate : ''), resolution: '' });
         b.status = '待处理'; b.assigneeId = au.id; b.updatedAt = now;
         if (U.isDateStr(ctx.body.dueDate)) b.dueDate = ctx.body.dueDate;
-        store.notify(au.id, '缺陷 ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
+        store.notify(au.id, 'BUG ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
       } else if (action === 'assign') {
         if (!ctx.can('bug.assign') || ['待处理', '修复中', '待验证'].indexOf(b.status) < 0 || !ctx.body.assigneeId) { skipped++; return; }
         const au = ctx.findUser(ctx.body.assigneeId);
@@ -662,7 +662,7 @@ module.exports = function (route, ApiError) {
         if (dry) return;
         b.history.push({ at: now, by: ctx.user.name, from: b.status, to: b.status, op: '批量指派', note: '指派给 ' + au.name, resolution: '' });
         b.assigneeId = au.id; b.updatedAt = now;
-        store.notify(au.id, '缺陷 ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
+        store.notify(au.id, 'BUG ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
       } else if (action === 'close') {
         if (!ctx.can('bug.verify') || ['待分诊', '待处理', '待验证'].indexOf(b.status) < 0) { skipped++; return; }
         const res = ctx.body.resolution || '';
@@ -675,9 +675,9 @@ module.exports = function (route, ApiError) {
       }
     });
     if (!dry) {
-      if (!n) ctx.fail('没有符合条件的缺陷（需权限与状态都允许）');
+      if (!n) ctx.fail('没有符合条件的BUG（需权限与状态都允许）');
       ctx.saveProject(p);
-      ctx.audit('data', '批量操作缺陷', action + '：成功 ' + n + ' 条，跳过 ' + skipped + ' 条');
+      ctx.audit('data', '批量操作BUG', action + '：成功 ' + n + ' 条，跳过 ' + skipped + ' 条');
     }
     ctx.ok({ affected: n, skipped: skipped });
   });
@@ -962,7 +962,7 @@ module.exports = function (route, ApiError) {
     ctx.ok({ version: v });
   }, { perm: 'iter.manage' });
 
-  /* 通过需求/缺陷/任务挂载到迭代或版本 */
+  /* 通过需求/BUG/任务挂载到迭代或版本 */
   route('POST', '/api/assign', function (ctx) {
     const p = ctx.project();
     const kind = ctx.body.kind, id = ctx.body.id, field = ctx.body.field, value = ctx.body.value || null;
@@ -1020,7 +1020,7 @@ module.exports = function (route, ApiError) {
     if (p[kind].some(function (x) { return x.id !== item.id && x.name === name; })) ctx.fail('名称已存在');
     const old = item.name;
     item.name = name;
-    // 同步冗余在缺陷旧字段上的标签名（若存在）
+    // 同步冗余在BUG旧字段上的标签名（若存在）
     if (kind === 'tags') p.bugs.forEach(function (b) { if (Array.isArray(b.tags)) b.tags = b.tags.map(function (t) { return t === old ? name : t; }); });
     ctx.saveProject(p);
     ctx.audit('data', '重命名' + kindLabel(kind), old + ' → ' + name);
@@ -1121,7 +1121,7 @@ module.exports = function (route, ApiError) {
         rows.push([c.code, c.title, c.priority, (byId(p.modules, c.moduleId) || {}).name || '', taxNames(p, 'tags', caseTagIds(c)), c.status, c.lastResult || '未执行', req ? req.code : '', (c.steps || []).length]);
       });
     } else if (kind === 'tasks') {
-      rows.push(['任务名称', '负责人', '开始日期', '结束日期', '完成度(%)', '里程碑', '前置任务', '关联需求', '未关闭缺陷数', '备注']);
+      rows.push(['任务名称', '负责人', '开始日期', '结束日期', '完成度(%)', '里程碑', '前置任务', '关联需求', '未关闭BUG数', '备注']);
       let tasks = p.tasks.slice();
       if (ctx.query.critical === '1') { const crit = criticalSet(p.tasks); tasks = tasks.filter(function (t) { return crit[t.id]; }); }
       if (ctx.query.ownerId) tasks = tasks.filter(function (t) { return (t.ownerId || '') === ctx.query.ownerId; });

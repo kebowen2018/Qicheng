@@ -17,7 +17,7 @@
       var cards = [
         { l: '我的任务', n: c.myTasks, href: '#/gantt' },
         { l: '我的需求', n: c.myReqs, href: '#/requirements?ownerId=' + meId },
-        { l: '我提交的缺陷（未关闭）', n: c.myBugs, href: '#/bugs?creatorId=' + meId + '&open=1' },
+        { l: '我提交的BUG（未关闭）', n: c.myBugs, href: '#/bugs?creatorId=' + meId + '&open=1' },
         { l: '待我验证', n: c.toVerify, href: '#/bugs?status=' + encodeURIComponent('待验证') },
         { l: '逾期未关', n: c.overdue, href: '#/bugs?overdue=1&assigneeId=' + meId, red: c.overdue > 0 }
       ];
@@ -35,7 +35,7 @@
       }).join('') + '</div>' +
         '<div class="two"><div style="flex:1.5;min-width:0"><div class="sec-title" style="margin-top:0">待我处理（按应完成日期排序）</div><div class="card" style="overflow:auto">' +
         (d.todo.length ? '<table class="tbl"><thead><tr><th style="width:66px">严重</th><th style="width:86px">编号</th><th>标题</th><th style="width:80px">状态</th><th style="width:104px">应完成</th><th style="width:70px"></th></tr></thead><tbody>' + todoRows + '</tbody></table>'
-          : UI.empty('当前没有待你处理的缺陷', App.can('bug.create') ? '<button class="btn btn-sm btn-pri" id="me-newbug">＋ 新建缺陷</button>' : '')) + '</div></div>' +
+          : UI.empty('当前没有待你处理的BUG', App.can('bug.create') ? '<button class="btn btn-sm btn-pri" id="me-newbug">＋ 新建BUG</button>' : '')) + '</div></div>' +
         '<div style="flex:1;min-width:0"><div class="sec-title" style="margin-top:0">我负责的甘特任务</div><div class="card" style="overflow:auto">' +
         (d.tasks.length ? '<table class="tbl"><thead><tr><th>任务</th><th style="width:150px">起止</th><th style="width:150px">完成度</th></tr></thead><tbody>' + taskRows + '</tbody></table>'
           : UI.empty('没有进行中的任务')) + '</div></div></div>';

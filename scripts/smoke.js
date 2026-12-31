@@ -1,4 +1,4 @@
-/* 冒烟测试：登录 / 权限 / 缺陷完整闭环 / 需求链路 / 用例 / 迭代版本 / 备份 / 越权拒绝
+/* 冒烟测试：登录 / 权限 / BUG完整闭环 / 需求链路 / 用例 / 迭代版本 / 备份 / 越权拒绝
    用法：node scripts/smoke.js [port]（会在同一目录 data/ 下运行服务，请用独立数据目录） */
 'use strict';
 const { spawn } = require('child_process');
@@ -123,7 +123,7 @@ async function main() {
     ok(vr.status === 403, '观察者不能访问角色与权限（服务端拒绝）');
 
     console.log('== 4. 需求链路');
-    const r1 = await api('POST', '/api/requirements', { title: '缺陷管理主流程', desc: '五态流转', acceptance: ['关闭必须填写解决结果'], priority: 'P1', status: '草稿' }, a.jar);
+    const r1 = await api('POST', '/api/requirements', { title: 'BUG管理主流程', desc: '五态流转', acceptance: ['关闭必须填写解决结果'], priority: 'P1', status: '草稿' }, a.jar);
     ok(r1.requirement.code === 'RQ-0001' && r1.requirement.status === '草稿', '新建需求从 RQ-0001 起');
     await api('POST', '/api/requirements/' + r1.requirement.id + '/action', { action: 'submit' }, a.jar);
     await api('POST', '/api/requirements/' + r1.requirement.id + '/action', { action: 'confirm' }, a.jar);
@@ -135,9 +135,9 @@ async function main() {
     let badAct = await request('POST', '/api/requirements/' + r1.requirement.id + '/action', { action: 'online' }, a.jar.c);
     ok(badAct.status === 400, '已关闭需求不能再次上线（状态机生效）');
 
-    console.log('== 5. 缺陷完整闭环');
-    let b = await api('POST', '/api/bugs', { title: '关闭后未显示解决结果', desc: '复现说明', steps: '1. 关闭缺陷', severity: '严重', priority: 'P2', reqId: r1.requirement.id }, users.member.jar);
-    ok(b.bug.code === 'BUG-0001' && b.bug.status === '待分诊' && b.bug.assigneeId === null, '成员提交缺陷 → 待分诊');
+    console.log('== 5. BUG完整闭环');
+    let b = await api('POST', '/api/bugs', { title: '关闭后未显示解决结果', desc: '复现说明', steps: '1. 关闭BUG', severity: '严重', priority: 'P2', reqId: r1.requirement.id }, users.member.jar);
+    ok(b.bug.code === 'BUG-0001' && b.bug.status === '待分诊' && b.bug.assigneeId === null, '成员提交BUG → 待分诊');
     ok(b.bug.actions.length === 0, '成员在待分诊状态看不到受理按钮');
     let noAcc = await request('POST', '/api/bugs/' + b.bug.id + '/action', { action: 'accept', assigneeId: users.member.id }, users.member.jar.c);
     ok(noAcc.status === 403, '成员不能受理（越权被服务端拒绝）');
@@ -170,15 +170,15 @@ async function main() {
     let b2 = await api('POST', '/api/bugs', { title: '待分诊直接关闭校验', severity: '一般' }, users.tester.jar);
     let closeBad = await request('POST', '/api/bugs/' + b2.bug.id + '/action', { action: 'close', resolution: '已修复', note: 'x' }, users.tester.jar.c);
     ok(closeBad.status === 400, '待分诊直接关闭只允许 重复/不采纳/无法重现');
-    let closeOk = await api('POST', '/api/bugs/' + b2.bug.id + '/action', { action: 'close', resolution: '重复', note: '重复缺陷' }, users.tester.jar);
+    let closeOk = await api('POST', '/api/bugs/' + b2.bug.id + '/action', { action: 'close', resolution: '重复', note: '重复BUG' }, users.tester.jar);
     ok(closeOk.bug.status === '已关闭', '待分诊直接关闭成功');
     let undo = await api('POST', '/api/bugs/' + b2.bug.id + '/undo-close', {}, users.tester.jar);
     ok(undo.bug.status === '待分诊', '8 秒内可撤销关闭');
 
-    console.log('== 7. 缺陷看板 / 批量 / 筛选 / 统计');
+    console.log('== 7. BUG看板 / 批量 / 筛选 / 统计');
     let stats = await api('GET', '/api/bugs?status=' + encodeURIComponent('待处理'), undefined, a.jar);
     ok(stats.stats.open >= 1 && stats.stats.overdue >= 1, '统计卡口径：未关闭 ' + stats.stats.open + ' / 逾期 ' + stats.stats.overdue);
-    let b3 = await api('POST', '/api/bugs', { title: '另一个缺陷', severity: '致命' }, users.member.jar);
+    let b3 = await api('POST', '/api/bugs', { title: '另一个BUG', severity: '致命' }, users.member.jar);
     let batch = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'accept', assigneeId: users.member.id }, users.tester.jar);
     ok(batch.affected === 1, '批量受理生效');
     let memberBatch = await request('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'close', resolution: '已修复', note: 'x' }, users.member.jar.c);
@@ -187,14 +187,14 @@ async function main() {
     ok(Array.isArray(kan.items), '看板数据读取正常');
 
     console.log('== 8. 测试用例与执行');
-    let tc = await api('POST', '/api/cases', { title: '关闭缺陷必填解决结果', priority: 'P1', precondition: '存在待验证缺陷', steps: [{ op: '打开详情', exp: '出现验证按钮' }, { op: '点击验证通过', exp: '弹出解决结果' }] }, users.tester.jar);
+    let tc = await api('POST', '/api/cases', { title: '关闭BUG必填解决结果', priority: 'P1', precondition: '存在待验证BUG', steps: [{ op: '打开详情', exp: '出现验证按钮' }, { op: '点击验证通过', exp: '弹出解决结果' }] }, users.tester.jar);
     ok(tc.case.code === 'TC-0001', '新建用例从 TC-0001 起');
     let memCase = await request('POST', '/api/cases', { title: 'x' }, users.member.jar.c);
     ok(memCase.status === 403, '成员不能维护用例');
     let run = await api('POST', '/api/cases/' + tc.case.id + '/run', { result: '失败', actual: '未弹出解决结果' }, users.tester.jar);
     ok(run.case.lastResult === '失败', '执行打标为失败');
-    let fromCase = await api('POST', '/api/bugs', { title: '[TC-0001] 关闭缺陷必填解决结果 执行失败', desc: '实际结果：未弹出解决结果', steps: '1. 打开详情\n2. 点击验证通过', caseId: tc.case.id }, users.tester.jar);
-    ok(fromCase.bug.caseCode === 'TC-0001', '失败转缺陷自动带入用例编号');
+    let fromCase = await api('POST', '/api/bugs', { title: '[TC-0001] 关闭BUG必填解决结果 执行失败', desc: '实际结果：未弹出解决结果', steps: '1. 打开详情\n2. 点击验证通过', caseId: tc.case.id }, users.tester.jar);
+    ok(fromCase.bug.caseCode === 'TC-0001', '失败转BUG自动带入用例编号');
 
     console.log('== 9. 迭代与版本');
     let it = await api('POST', '/api/iterations', { name: '迭代 2027-01', start: '2027-01-01', end: '2027-01-14', goal: '首个版本' }, a.jar);
@@ -220,7 +220,7 @@ async function main() {
     ok(v0.reqCodes.length === 1, '发布说明自动汇总交付需求');
 
     console.log('== 10. 甘特任务');
-    let t1 = await api('POST', '/api/tasks', { title: '缺陷闭环开发', start: '2026-12-28', end: '2026-12-31', progress: 60, ownerId: users.member.id, reqId: r1.requirement.id }, a.jar);
+    let t1 = await api('POST', '/api/tasks', { title: 'BUG闭环开发', start: '2026-12-28', end: '2026-12-31', progress: 60, ownerId: users.member.id, reqId: r1.requirement.id }, a.jar);
     ok(!!t1.task.id, '新建任务');
     let badT = await request('POST', '/api/tasks', { title: '日期错误', start: '2026-12-31', end: '2026-12-01' }, a.jar.c);
     ok(badT.status === 400, '结束日期早于开始日期被拒绝');
@@ -250,7 +250,7 @@ async function main() {
     let bkOk = await api('POST', '/api/backups/' + bk.backup.id + '/restore', { confirm: '恢复' }, a.jar);
     ok(bkOk.ok === true, '恢复备份成功');
     let csv = await request('GET', '/api/export/bugs', undefined, a.jar.c);
-    ok(csv.status === 200 && csv.raw.indexOf('BUG-0001') >= 0, '导出缺陷 CSV 含 BUG-0001');
+    ok(csv.status === 200 && csv.raw.indexOf('BUG-0001') >= 0, '导出BUG CSV 含 BUG-0001');
 
     console.log('== 13. 停用会话失效与权限即时生效');
     let watch = await api('GET', '/api/users', undefined, a.jar);
@@ -302,16 +302,16 @@ async function main() {
     let assignSkip = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id], action: 'assign', ownerId: users.member.id, dryRun: true }, a.jar);
     ok(assignSkip.affected === 0 && assignSkip.skipped === 1, '负责人未变化的需求被跳过');
 
-    // 14.3 缺陷：模块 / 标签 / 筛选 / 批量指派（dryRun + 跳过同一负责人）
+    // 14.3 BUG：模块 / 标签 / 筛选 / 批量指派（dryRun + 跳过同一负责人）
     let bugTagUp = await api('PUT', '/api/bugs/' + b3.bug.id, { moduleId: nmd, tagIds: [ntg] }, a.jar);
-    ok(bugTagUp.bug.moduleId === nmd && bugTagUp.bug.tagIds.indexOf(ntg) >= 0, '缺陷可设置所属模块与标签');
+    ok(bugTagUp.bug.moduleId === nmd && bugTagUp.bug.tagIds.indexOf(ntg) >= 0, 'BUG可设置所属模块与标签');
     let bugMod = await api('GET', '/api/bugs?moduleId=' + nmd, undefined, a.jar);
     let bugTagQ = await api('GET', '/api/bugs?tagId=' + ntg, undefined, a.jar);
-    ok(bugMod.total === 1 && bugTagQ.total === 1, '缺陷按模块 / 标签筛选');
+    ok(bugMod.total === 1 && bugTagQ.total === 1, 'BUG按模块 / 标签筛选');
     let bDry = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id, dryRun: true }, a.jar);
-    ok(bDry.affected === 1 && bDry.skipped === 0, '缺陷批量指派 dryRun 预览');
+    ok(bDry.affected === 1 && bDry.skipped === 0, 'BUG批量指派 dryRun 预览');
     let bAssign = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id }, a.jar);
-    ok(bAssign.affected === 1, '缺陷批量指派生效');
+    ok(bAssign.affected === 1, 'BUG批量指派生效');
     let bSame = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id, dryRun: true }, a.jar);
     ok(bSame.affected === 0 && bSame.skipped === 1, '指派给同一负责人被跳过');
 
@@ -339,9 +339,9 @@ async function main() {
     let csvReq = await request('GET', '/api/export/requirements', undefined, a.jar.c);
     ok(csvReq.status === 200 && csvReq.raw.indexOf('所属模块') >= 0 && csvReq.raw.indexOf('标签') >= 0 && csvReq.raw.indexOf('批量流转需求A') >= 0, '需求 CSV 含模块与标签列');
     let csvBug = await request('GET', '/api/export/bugs', undefined, a.jar.c);
-    ok(csvBug.status === 200 && csvBug.raw.indexOf('所属模块') >= 0 && csvBug.raw.indexOf('冒烟模块') >= 0, '缺陷 CSV 含模块与标签');
+    ok(csvBug.status === 200 && csvBug.raw.indexOf('所属模块') >= 0 && csvBug.raw.indexOf('冒烟模块') >= 0, 'BUG CSV 含模块与标签');
     let csvTask = await request('GET', '/api/export/tasks?critical=1', undefined, a.jar.c);
-    ok(csvTask.status === 200 && csvTask.raw.indexOf('任务名称') >= 0 && csvTask.raw.indexOf('缺陷闭环开发') >= 0, '甘特任务 CSV 导出（含关键路径过滤）');
+    ok(csvTask.status === 200 && csvTask.raw.indexOf('任务名称') >= 0 && csvTask.raw.indexOf('BUG闭环开发') >= 0, '甘特任务 CSV 导出（含关键路径过滤）');
     let csvCase = await request('GET', '/api/export/cases', undefined, a.jar.c);
     ok(csvCase.status === 200 && csvCase.raw.indexOf('步骤数') >= 0 && csvCase.raw.indexOf('导入用例一') >= 0, '用例 CSV 含步骤数');
     let csvAudit = await request('GET', '/api/audit/export?type=data', undefined, a.jar.c);
@@ -357,8 +357,8 @@ async function main() {
     ok(afterDelReq.items.length === 0 && afterDelBug.total === 0, '删除后按已删分类筛选为空');
 
     // 14.7 附件内联预览 / 强制下载
-    let attBug = await api('POST', '/api/bugs', { title: '带附件的缺陷', severity: '一般', attachments: [{ name: '日志.txt', data: 'data:text/plain;base64,' + Buffer.from('hello attachment').toString('base64') }] }, users.tester.jar);
-    ok(attBug.bug.attachments.length === 1 && attBug.bug.attachments[0].name === '日志.txt', '缺陷带附件创建');
+    let attBug = await api('POST', '/api/bugs', { title: '带附件的BUG', severity: '一般', attachments: [{ name: '日志.txt', data: 'data:text/plain;base64,' + Buffer.from('hello attachment').toString('base64') }] }, users.tester.jar);
+    ok(attBug.bug.attachments.length === 1 && attBug.bug.attachments[0].name === '日志.txt', 'BUG带附件创建');
     const attId = attBug.bug.attachments[0].id;
     let inline = await request('GET', '/api/bugs/' + attBug.bug.id + '/attachments/' + attId, undefined, a.jar.c);
     ok(inline.status === 200 && /inline/.test(String(inline.headers['content-disposition'] || '')) && inline.raw === 'hello attachment', '附件默认内联预览（inline）');

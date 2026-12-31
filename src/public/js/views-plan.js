@@ -27,7 +27,7 @@
       '<button class="btn btn-sm" id="gt-today">回到今天</button></div>' +
       '<div id="gt-body">' + UI.skelRows(6) + '</div>' +
       '<div class="legend"><span><i style="background:var(--pri2)"></i>进行中任务</span><span><i style="background:var(--green)"></i>已完成</span><span><i style="background:var(--red)"></i>已逾期</span><span><i style="background:var(--purple)"></i>里程碑</span>' +
-      '<span><b style="color:var(--red);font-size:11px;border:1px solid var(--red);border-radius:8px;padding:0 5px;margin-right:4px">3</b>任务未关闭缺陷数（不可点击，数字为 0 不显示，≥10 显示 9+）</span></div>';
+      '<span><b style="color:var(--red);font-size:11px;border:1px solid var(--red);border-radius:8px;padding:0 5px;margin-right:4px">3</b>任务未关闭BUG数（不可点击，数字为 0 不显示，≥10 显示 9+）</span></div>';
     var body = document.getElementById('gt-body');
     function load() {
       Promise.all([API.get('/api/tasks'), API.get('/api/bugs', { open: '1', size: 200 })]).then(function (res) {
@@ -160,7 +160,7 @@
       c.fillStyle = '#6B7789'; c.fillText(it[1], lx + 14, ly);
       lx += 14 + c.measureText(it[1]).width + 18;
     });
-    c.fillStyle = '#C00000'; c.fillText('红字 = 任务未关闭缺陷数（≥10 显示 9+）', lx, ly);
+    c.fillStyle = '#C00000'; c.fillText('红字 = 任务未关闭BUG数（≥10 显示 9+）', lx, ly);
     var a = document.createElement('a');
     a.download = '启程-项目甘特-' + today + '.png';
     a.href = cv.toDataURL('image/png');
@@ -207,7 +207,7 @@
       var cls = 'bar' + (t.milestone ? ' ms' : (t.progress >= 100 ? ' done' : (t.end < today ? ' overdue' : '')));
       var bc = st.bugs[t.id] || 0;
       var badge = '';
-      if (bc > 0) badge = dayW < 20 ? '<span class="bugdot" title="未关闭缺陷 ' + bc + '"></span>' : '<span class="bugbadge" data-bugbadge="' + t.id + '" title="未关闭缺陷 ' + bc + ' 个，点击查看">' + (bc >= 10 ? '9+' : bc) + '</span>';
+      if (bc > 0) badge = dayW < 20 ? '<span class="bugdot" title="未关闭BUG ' + bc + '"></span>' : '<span class="bugbadge" data-bugbadge="' + t.id + '" title="未关闭BUG ' + bc + ' 个，点击查看">' + (bc >= 10 ? '9+' : bc) + '</span>';
       var dep = (t.depIds || []).length ? '<span class="dep" title="依赖前置任务"></span>' : '';
       var label = w > 60 ? esc(t.title) : '';
       rowsRight += '<div class="g-row" data-id="' + t.id + '"><div class="bar ' + cls.replace('bar ', '') + '" data-bar="' + t.id + '" draggable="false" style="left:' + left + 'px;width:' + w + 'px;' + (st.onlyCritical ? 'box-shadow:0 0 0 2px rgba(192,0,0,.55);' : '') + '">' +
@@ -267,7 +267,7 @@
         '<div class="k">关联需求</div><div>' + (req ? esc(req.code + ' ' + req.title) : '暂无') + '</div>' +
         '<div class="k">依赖任务</div><div>' + ((t.depIds || []).map(function (id) { var x = ViewGantt.st.tasks.filter(function (y) { return y.id === id; })[0]; return x ? esc(x.title) : ''; }).filter(Boolean).join('、') || '无') + '</div>' +
         '<div class="k">说明</div><div>' + esc(t.note || '—') + '</div></div>' +
-        '<div class="sec-title">关联的未关闭缺陷（' + bc + '）</div><div id="td-bugs"><div class="loading">加载中…</div></div>';
+        '<div class="sec-title">关联的未关闭BUG（' + bc + '）</div><div id="td-bugs"><div class="loading">加载中…</div></div>';
     }
     d.setBody(bodyHtml());
     API.get('/api/bugs', { taskId: t.id, open: '1', size: 50 }).then(function (r) {
@@ -275,15 +275,15 @@
       if (!box) return;
       box.innerHTML = r.items.length ? '<table class="tbl"><thead><tr><th>编号</th><th>标题</th><th>严重</th><th>状态</th></tr></thead><tbody>' +
         r.items.map(function (b) { return '<tr class="click" data-bid="' + b.id + '"><td class="code">' + esc(b.code) + '</td><td><span class="ell">' + esc(b.title) + '</span></td><td>' + UI.sevTag(b.severity) + '</td><td>' + UI.statusTag(b.status) + '</td></tr>'; }).join('') + '</tbody></table>'
-        : '<div class="sub">暂无未关闭缺陷</div>';
+        : '<div class="sub">暂无未关闭BUG</div>';
       box.querySelectorAll('[data-bid]').forEach(function (tr) { tr.onclick = function () { App.openBugDetail(tr.getAttribute('data-bid')); }; });
-    }).catch(function () { var box = d.body.querySelector('#td-bugs'); if (box) box.innerHTML = '<div class="sub">缺陷加载失败</div>'; });
+    }).catch(function () { var box = d.body.querySelector('#td-bugs'); if (box) box.innerHTML = '<div class="sub">BUG加载失败</div>'; });
     if (canEdit) {
       var allowed = App.state.role.scope === 'all' || t.ownerId === App.state.me.id || t.createdBy === App.state.me.id;
       d.setFooter('<button class="btn btn-danger" id="td-del"' + (allowed ? '' : ' disabled title="只能删除指派给自己的任务"') + '>删除</button><span class="grow"></span><button class="btn" id="td-edit"' + (allowed ? '' : ' disabled title="只能编辑指派给自己的任务"') + '>编辑任务</button>');
       d.footer.querySelector('#td-edit').onclick = function () { openTaskModal(t, function () { d.close(); ViewGantt.render(document.getElementById('view'), {}); }); };
       d.footer.querySelector('#td-del').onclick = function () {
-        UI.confirm({ title: '删除任务', text: '将删除任务「' + t.title + '」，关联缺陷的任务关联会被清空。', okText: '删除任务', danger: true, onOk: function () { return API.del('/api/tasks/' + t.id).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewGantt.render(document.getElementById('view'), {}); }); } });
+        UI.confirm({ title: '删除任务', text: '将删除任务「' + t.title + '」，关联BUG的任务关联会被清空。', okText: '删除任务', danger: true, onOk: function () { return API.del('/api/tasks/' + t.id).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewGantt.render(document.getElementById('view'), {}); }); } });
       };
     }
   }
@@ -366,7 +366,7 @@
           '<button class="btn btn-sm btn-sec" id="rq-b-clear">取消选择</button></div>' : '') +
         '<div class="card" style="overflow:auto">' + (d.items.length
           ? '<table class="tbl"><thead><tr>' + (canEdit ? '<th class="chk"><input type="checkbox" id="rq-all"' + (d.items.every(function (r) { return selected[r.id]; }) ? ' checked' : '') + '></th>' : '') +
-            '<th style="width:86px">编号</th><th>标题</th><th style="width:84px">状态</th><th style="width:70px">优先级</th><th style="width:90px">负责人</th><th style="width:88px">所属模块</th><th style="width:120px">标签</th><th style="width:84px">关联任务数</th><th style="width:110px">关联缺陷</th><th style="width:112px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>'
+            '<th style="width:86px">编号</th><th>标题</th><th style="width:84px">状态</th><th style="width:70px">优先级</th><th style="width:90px">负责人</th><th style="width:88px">所属模块</th><th style="width:120px">标签</th><th style="width:84px">关联任务数</th><th style="width:110px">关联BUG</th><th style="width:112px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>'
           : (hasFilter ? UI.empty('没有符合条件的需求', '<button class="btn btn-sm" id="fq-clear">清除筛选</button>') : UI.empty('还没有需求，新建第一条', canCreate ? '<button class="btn btn-pri btn-sm" id="rq-new2">＋ 新建需求</button>' : ''))) + '</div>';
       document.getElementById('fq-status').onchange = function () { f.status = this.value; sync(); };
       document.getElementById('fq-prio').onchange = function () { f.priority = this.value; sync(); };
@@ -461,7 +461,7 @@
           title: r ? '编辑需求 ' + r.code : '新建需求', width: 620, okText: r ? '保存' : '提交评审',
           body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="rqm-title" maxlength="120" value="' + esc(r ? r.title : '') + '"></div>' +
             '<div class="field"><label>描述</label><textarea id="rqm-desc" rows="3" placeholder="背景、目标与范围">' + esc(r ? r.desc : '') + '</textarea></div>' +
-            '<div class="field"><label>验收要点（每行一条）</label><textarea id="rqm-ac" rows="3" placeholder="例如：关闭缺陷必须填写解决结果">' + esc(r ? (r.acceptance || []).map(function (a) { return a.text; }).join('\n') : '') + '</textarea></div>' +
+            '<div class="field"><label>验收要点（每行一条）</label><textarea id="rqm-ac" rows="3" placeholder="例如：关闭BUG必须填写解决结果">' + esc(r ? (r.acceptance || []).map(function (a) { return a.text; }).join('\n') : '') + '</textarea></div>' +
             '<div class="grid2"><div class="field"><label>优先级</label><select id="rqm-prio">' + (App.state.meta.enums.reqPriority || []).map(function (p) { return '<option value="' + p + '"' + (r && r.priority === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>' +
             '<div class="field"><label>负责人</label><select id="rqm-owner">' + userOpts(r ? r.ownerId : '', '未指派') + '</select></div></div>' +
             '<div class="grid2"><div class="field"><label>所属迭代</label><select id="rqm-iter"><option value="">不指定</option>' + its.map(function (i) { return '<option value="' + i.id + '"' + (r && r.iterationId === i.id ? ' selected' : '') + '>' + esc(i.name) + '</option>'; }).join('') + '</select></div>' +
@@ -510,16 +510,16 @@
             '<div class="card pad" style="background:#F7F9FC;border-color:#E7ECF4;margin-bottom:12px"><div class="kv"><div class="k">负责人</div><div>' + esc(App.userName(r.ownerId) || '未指派') + '</div>' +
             '<div class="k">所属模块</div><div>' + esc(Tax.moduleName(r.moduleId) || '未分类') + '</div>' +
             '<div class="k">标签</div><div>' + (Tax.tagChips(r.tagIds) || '<span class="sub">无</span>') + '</div>' +
-            '<div class="k">关联任务</div><div>' + r.taskCount + ' 个</div><div class="k">关联缺陷</div><div>' + (r.bugCount ? r.bugCount + ' 个（未关闭 ' + r.openBugCount + '）' : '暂无') + '</div>' +
+            '<div class="k">关联任务</div><div>' + r.taskCount + ' 个</div><div class="k">关联BUG</div><div>' + (r.bugCount ? r.bugCount + ' 个（未关闭 ' + r.openBugCount + '）' : '暂无') + '</div>' +
             '<div class="k">创建</div><div>' + UI.fmt(r.createdAt) + '</div><div class="k">最近更新</div><div>' + UI.fmt(r.updatedAt) + '</div></div></div>' +
             '<div class="sec-title">描述</div><div style="background:#F7F9FC;border-radius:6px;padding:10px 12px;white-space:pre-wrap;line-height:1.7">' + (esc(r.desc) || '<span class="sub">暂无描述</span>') + '</div>' +
             '<div class="sec-title">验收要点</div>' + (acc ? '<ul style="list-style:none;margin:0;padding:0">' + acc + '</ul>' : '<div class="sub">暂无验收要点</div>') +
-            '<div class="sec-title">关联任务与缺陷</div><div id="rq-links"><div class="loading">加载中…</div></div>' +
+            '<div class="sec-title">关联任务与BUG</div><div id="rq-links"><div class="loading">加载中…</div></div>' +
             '<div class="sec-title">历史</div>' + (hist ? '<ul class="hist">' + hist + '</ul>' : '<div class="sub">暂无历史</div>'));
           API.get('/api/bugs', { reqId: r.id, size: 50 }).then(function (bd) {
             var lb = d.body.querySelector('#rq-links');
             if (!lb) return;
-            var bugsHtml = bd.items.length ? bd.items.map(function (b) { return '<div class="row" data-bid="' + b.id + '" style="padding:4px 0;cursor:pointer"><span class="code">' + esc(b.code) + '</span><span class="grow">' + esc(b.title) + '</span>' + UI.statusTag(b.status) + '</div>'; }).join('') : '<div class="sub">暂无关联缺陷</div>';
+            var bugsHtml = bd.items.length ? bd.items.map(function (b) { return '<div class="row" data-bid="' + b.id + '" style="padding:4px 0;cursor:pointer"><span class="code">' + esc(b.code) + '</span><span class="grow">' + esc(b.title) + '</span>' + UI.statusTag(b.status) + '</div>'; }).join('') : '<div class="sub">暂无关联BUG</div>';
             lb.innerHTML = bugsHtml;
             lb.querySelectorAll('[data-bid]').forEach(function (x) { x.onclick = function () { App.openBugDetail(x.getAttribute('data-bid')); }; });
           });
@@ -548,7 +548,7 @@
           });
           var ed = d.footer.querySelector('#rq-edit'); if (ed) ed.onclick = function () { d.close(); openReqModal(r); };
           var dl = d.footer.querySelector('#rq-del'); if (dl) dl.onclick = function () {
-            UI.modal({ title: '删除需求 ' + r.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复。仅无关联任务 / 缺陷 / 用例的需求可以删除。</div><div class="field"><label>请输入需求编号「' + esc(r.code) + '」确认</label><input type="text" id="rd-code" autocomplete="off"></div>', onOk: function (m) { return API.del('/api/requirements/' + r.id, { confirmCode: m.querySelector('#rd-code').value.trim() }).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewReq.render(document.getElementById('view'), curQ()); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
+            UI.modal({ title: '删除需求 ' + r.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复。仅无关联任务 / BUG / 用例的需求可以删除。</div><div class="field"><label>请输入需求编号「' + esc(r.code) + '」确认</label><input type="text" id="rd-code" autocomplete="off"></div>', onOk: function (m) { return API.del('/api/requirements/' + r.id, { confirmCode: m.querySelector('#rd-code').value.trim() }).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewReq.render(document.getElementById('view'), curQ()); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
           };
         });
         d.setBody('<div class="loading">加载中…</div>');
@@ -578,7 +578,7 @@
       var iterCards = its.length ? its.map(function (i) {
         return '<div class="card pad" data-it="' + i.id + '" style="cursor:pointer;margin-bottom:8px;' + (i.id === st.selIter ? 'border-color:var(--pri2);background:var(--pri-l2);box-shadow:inset 0 0 0 1px var(--pri2)' : '') + '">' +
           '<div class="row"><b>' + esc(i.name) + '</b>' + UI.statusTag(i.status) + '<span class="right sub">' + esc(i.start) + ' ~ ' + esc(i.end) + '</span></div>' +
-          '<div class="row" style="margin-top:6px;font-size:12px"><span>需求完成率 <b>' + i.deliveryRate + '%</b>（' + i.reqOnline + '/' + i.reqTotal + '）</span><span>未关闭缺陷 <b>' + i.openBugCount + '</b></span><span>逾期任务 <b>' + i.overdueTaskCount + '</b></span></div></div>';
+          '<div class="row" style="margin-top:6px;font-size:12px"><span>需求完成率 <b>' + i.deliveryRate + '%</b>（' + i.reqOnline + '/' + i.reqTotal + '）</span><span>未关闭BUG <b>' + i.openBugCount + '</b></span><span>逾期任务 <b>' + i.overdueTaskCount + '</b></span></div></div>';
       }).join('') : UI.empty('还没有迭代', can ? '<button class="btn btn-pri btn-sm" id="it-new2">＋ 新建迭代</button>' : '');
       var itDetail = '';
       if (it) {
@@ -587,26 +587,26 @@
         var itasks = d.tasks.filter(function (t) { return t.iterationId === it.id; });
         itDetail = '<div class="statrow" style="grid-template-columns:repeat(3,1fr)">' +
           '<div class="statcard"><div class="n">' + it.deliveryRate + '%</div><div class="l">需求完成率（已上线 ' + it.reqOnline + ' / 不含草稿 ' + (it.reqTotal) + '）</div></div>' +
-          '<div class="statcard"><div class="n' + (it.openBugCount ? ' red' : '') + '">' + it.openBugCount + '</div><div class="l">未关闭缺陷</div></div>' +
+          '<div class="statcard"><div class="n' + (it.openBugCount ? ' red' : '') + '">' + it.openBugCount + '</div><div class="l">未关闭BUG</div></div>' +
           '<div class="statcard"><div class="n' + (it.overdueTaskCount ? ' red' : '') + '">' + it.overdueTaskCount + '</div><div class="l">逾期任务</div></div></div>' +
           '<div class="row" style="margin-bottom:8px"><b>' + esc(it.name) + '</b>' + UI.statusTag(it.status) + '<span class="sub">' + esc(it.start) + ' ~ ' + esc(it.end) + (it.goal ? ' · ' + esc(it.goal) : '') + '</span><span class="right"></span>' +
-          (can ? (it.status !== '进行中' ? '<button class="btn btn-sm" data-ist="进行中">开始迭代</button>' : '<button class="btn btn-sm" data-ist="已结束">结束迭代</button>') + '<button class="btn btn-sm" id="it-edit">编辑</button><button class="btn btn-sm" id="it-addreq">关联需求</button><button class="btn btn-sm" id="it-addbug">关联缺陷</button>' : '') + '</div>' +
+          (can ? (it.status !== '进行中' ? '<button class="btn btn-sm" data-ist="进行中">开始迭代</button>' : '<button class="btn btn-sm" data-ist="已结束">结束迭代</button>') + '<button class="btn btn-sm" id="it-edit">编辑</button><button class="btn btn-sm" id="it-addreq">关联需求</button><button class="btn btn-sm" id="it-addbug">关联BUG</button>' : '') + '</div>' +
           '<div class="card"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">需求（' + ireqs.length + '）</div>' +
           (ireqs.length ? '<table class="tbl"><thead><tr><th>编号</th><th>标题</th><th>状态</th><th>负责人</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>' + ireqs.map(function (r) { return '<tr><td class="code">' + esc(r.code) + '</td><td><span class="ell">' + esc(r.title) + '</span></td><td>' + UI.statusTag(r.status) + '</td><td>' + esc(App.userName(r.ownerId) || '—') + '</td>' + (can ? '<td><button class="btn-link" data-unreq="' + r.id + '">移出</button></td>' : '') + '</tr>'; }).join('') + '</tbody></table>' : '<div class="empty" style="padding:18px">迭代内还没有需求</div>') + '</div>' +
-          '<div class="card" style="margin-top:10px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">缺陷（' + ibugs.length + '）</div>' +
-          (ibugs.length ? '<table class="tbl"><thead><tr><th>编号</th><th>标题</th><th>严重</th><th>状态</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>' + ibugs.map(function (b) { return '<tr><td class="code">' + esc(b.code) + '</td><td><span class="ell">' + esc(b.title) + '</span></td><td>' + UI.sevTag(b.severity) + '</td><td>' + UI.statusTag(b.status) + '</td>' + (can ? '<td><button class="btn-link" data-unbug="' + b.id + '">移出</button></td>' : '') + '</tr>'; }).join('') + '</tbody></table>' : '<div class="empty" style="padding:18px">迭代内还没有缺陷</div>') + '</div>' +
+          '<div class="card" style="margin-top:10px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">BUG（' + ibugs.length + '）</div>' +
+          (ibugs.length ? '<table class="tbl"><thead><tr><th>编号</th><th>标题</th><th>严重</th><th>状态</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>' + ibugs.map(function (b) { return '<tr><td class="code">' + esc(b.code) + '</td><td><span class="ell">' + esc(b.title) + '</span></td><td>' + UI.sevTag(b.severity) + '</td><td>' + UI.statusTag(b.status) + '</td>' + (can ? '<td><button class="btn-link" data-unbug="' + b.id + '">移出</button></td>' : '') + '</tr>'; }).join('') + '</tbody></table>' : '<div class="empty" style="padding:18px">迭代内还没有BUG</div>') + '</div>' +
           '<div class="card" style="margin-top:10px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">任务（' + itasks.length + '）</div>' +
           (itasks.length ? '<table class="tbl"><thead><tr><th>任务</th><th>负责人</th><th>起止</th><th>完成度</th></tr></thead><tbody>' + itasks.map(function (t) { return '<tr><td>' + esc(t.title) + '</td><td>' + esc(App.userName(t.ownerId) || '—') + '</td><td class="sub">' + esc(t.start) + ' ~ ' + esc(t.end) + '</td><td>' + (t.progress || 0) + '%</td></tr>'; }).join('') + '</tbody></table>' : '<div class="empty" style="padding:18px">迭代内还没有任务</div>') + '</div>';
       }
       var selVer = vers.filter(function (v) { return v.id === st.selVer; })[0];
-      var notes = selVer ? ('版本 ' + selVer.name + ' 发布说明\n说明：' + (selVer.desc || '—') + '\n\n交付需求：\n' + (selVer.reqCodes.length ? selVer.reqCodes.map(function (x) { return '- ' + x; }).join('\n') : '（无）') + '\n\n修复缺陷：\n' + (selVer.bugCodes.length ? selVer.bugCodes.map(function (x) { return '- ' + x; }).join('\n') : '（无）')) : '';
+      var notes = selVer ? ('版本 ' + selVer.name + ' 发布说明\n说明：' + (selVer.desc || '—') + '\n\n交付需求：\n' + (selVer.reqCodes.length ? selVer.reqCodes.map(function (x) { return '- ' + x; }).join('\n') : '（无）') + '\n\n修复BUG：\n' + (selVer.bugCodes.length ? selVer.bugCodes.map(function (x) { return '- ' + x; }).join('\n') : '（无）')) : '';
       var right = '<div class="card"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">版本 <span class="sub" style="font-weight:400">（标记已发布后不可再增删关联对象）</span></div>' +
         (vers.length ? '<table class="tbl"><thead><tr><th>版本号</th><th>说明</th><th>状态</th><th>发布日期</th></tr></thead><tbody>' + vers.map(function (v) { return '<tr class="click' + (v.id === st.selVer ? ' sel' : '') + '" data-ver="' + v.id + '"><td><b>' + esc(v.name) + '</b></td><td><span class="ell">' + esc(v.desc || '—') + '</span></td><td>' + UI.statusTag(v.status) + '</td><td class="sub">' + esc(v.releaseDate || '—') + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="empty" style="padding:18px">还没有版本</div>') + '</div>' +
         (selVer ? '<div class="card" style="margin-top:12px"><div class="pad" style="border-bottom:1px solid var(--line);display:flex;align-items:center"><b style="color:var(--pri)">发布说明 · ' + esc(selVer.name) + '</b>' + UI.statusTag(selVer.status) + '<span class="right"></span>' +
           '<button class="btn btn-sm" id="ver-copy">复制发布说明</button>' + (can && selVer.status === '未发布' ? '<button class="btn btn-pri btn-sm" id="ver-pub" style="margin-left:6px">标记已发布</button>' : '') + '</div>' +
           '<div class="pad"><div class="sub" style="margin-bottom:4px">说明</div><div style="margin-bottom:10px">' + (esc(selVer.desc) || '—') + '</div>' +
           '<div class="sub" style="margin-bottom:4px">交付需求（' + selVer.reqCodes.length + '）</div>' + (selVer.reqCodes.length ? '<ul style="margin:0 0 10px;padding-left:18px">' + selVer.reqCodes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '<div class="sub" style="margin-bottom:10px">暂无</div>') +
-          '<div class="sub" style="margin-bottom:4px">修复缺陷（已关闭，' + selVer.bugCodes.length + '）</div>' + (selVer.bugCodes.length ? '<ul style="margin:0;padding-left:18px">' + selVer.bugCodes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '<div class="sub">暂无</div>') + '</div></div>' : '');
+          '<div class="sub" style="margin-bottom:4px">修复BUG（已关闭，' + selVer.bugCodes.length + '）</div>' + (selVer.bugCodes.length ? '<ul style="margin:0;padding-left:18px">' + selVer.bugCodes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '<div class="sub">暂无</div>') + '</div></div>' : '');
       body.innerHTML = '<div class="two"><div style="flex:1;min-width:0"><div class="sec-title" style="margin-top:0">迭代</div>' + iterCards + (it ? '<div class="sec-title">当前迭代概览</div>' + itDetail : '') + '</div>' +
         '<div style="width:46%;min-width:380px">' + right + '</div></div>';
       body.querySelectorAll('[data-it]').forEach(function (x) { x.onclick = function () { st.selIter = x.getAttribute('data-it'); draw(); }; });
@@ -631,7 +631,7 @@
     function linkModal(kind, it) {
       var d = st.data;
       var pool = kind === 'requirement' ? d.requirements.filter(function (r) { return !r.iterationId; }) : d.bugs.filter(function (b) { return !b.iterationId; });
-      var title = kind === 'requirement' ? '关联需求到「' + it.name + '」' : '关联缺陷到「' + it.name + '」';
+      var title = kind === 'requirement' ? '关联需求到「' + it.name + '」' : '关联BUG到「' + it.name + '」';
       UI.modal({
         title: title, width: 560, okText: '关联所选',
         body: pool.length ? '<div style="max-height:46vh;overflow:auto"><table class="tbl"><thead><tr><th style="width:34px"></th><th>编号</th><th>标题</th><th>状态</th></tr></thead><tbody>' +

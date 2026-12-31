@@ -349,7 +349,7 @@
           rows.map(function (f) { return '<tr><td>' + UI.statusTag(f.from) + '</td><td>' + esc(f.op) + '</td><td>' + UI.statusTag(f.to) + '</td><td>' + esc(f.who) + '</td>' + (head ? '<td class="sub">' + esc(f.required || '—') + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table>';
       };
       box.innerHTML = '<div class="banner"><span class="tag blue2">只读</span> 字段与流程在本版为只读说明，界面上不提供任何编辑入口；如需调整请联系研发评估。</div>' +
-        '<div class="card" style="margin-bottom:12px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">缺陷状态流转 <span class="sub" style="font-weight:400">（5 个状态，单向流转；关闭必须带解决结果）</span></div>' + flowTbl(d.bugFlows, true) + '</div>' +
+        '<div class="card" style="margin-bottom:12px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">BUG状态流转 <span class="sub" style="font-weight:400">（5 个状态，单向流转；关闭必须带解决结果）</span></div>' + flowTbl(d.bugFlows, true) + '</div>' +
         '<div class="card" style="margin-bottom:12px"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">需求状态流转 <span class="sub" style="font-weight:400">（草稿 / 待评审 / 已确认 / 实现中 / 已上线 + 已关闭）</span></div>' +
         '<table class="tbl"><thead><tr><th>当前状态</th><th>操作</th><th>结果状态</th><th>谁可操作</th></tr></thead><tbody>' + d.reqFlows.map(function (f) { return '<tr><td>' + esc(f.from) + '</td><td>' + esc(f.op) + '</td><td>' + esc(f.to) + '</td><td>' + esc(f.who) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         '<div class="two"><div class="card" style="flex:1"><div class="pad" style="border-bottom:1px solid var(--line);font-weight:600;color:var(--pri)">关闭结果选项</div><div class="pad">' +
@@ -386,7 +386,7 @@
           var bk = backups.filter(function (x) { return x.id === b.getAttribute('data-restore'); })[0];
           UI.modal({
             title: '恢复数据备份', width: 520, okText: '恢复备份', danger: true,
-            body: '<div class="banner err">恢复会用备份内容覆盖当前全部数据（账号、角色、需求、缺陷、任务、用例、日志与附件）。建议先执行一次「立即备份」。</div>' +
+            body: '<div class="banner err">恢复会用备份内容覆盖当前全部数据（账号、角色、需求、BUG、任务、用例、日志与附件）。建议先执行一次「立即备份」。</div>' +
               '<div class="kv"><div class="k">备份文件</div><div>' + esc(bk.file) + '</div><div class="k">备份时间</div><div>' + UI.fmt(bk.at) + '</div><div class="k">操作人</div><div>' + esc(bk.by) + '</div></div>' +
               '<div class="field" style="margin-top:12px"><label><i>*</i>请输入「恢复」二字确认</label><input type="text" id="rs-confirm" placeholder="恢复" autocomplete="off"></div>',
             onOk: function (mask) {

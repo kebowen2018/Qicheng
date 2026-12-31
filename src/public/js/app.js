@@ -16,7 +16,7 @@
   var TABS = [
     { key: 'gantt', label: '项目甘特', perm: 'project.view' },
     { key: 'requirements', label: '需求', perm: 'req.view' },
-    { key: 'bugs', label: '缺陷', perm: 'bug.view' },
+    { key: 'bugs', label: 'BUG', perm: 'bug.view' },
     { key: 'kanban', label: '看板', perm: 'bug.view' },
     { key: 'cases', label: '测试用例', perm: 'test.view' },
     { key: 'iterations', label: '迭代与版本', perm: 'project.view' },
@@ -66,8 +66,8 @@
     var app = document.getElementById('app');
     app.innerHTML = '<div class="login-wrap"><div class="login-card">' +
       '<div class="login-left"><h1>启程</h1><p>一体化研发协同平台</p><ul>' +
-      '<li>项目甘特、需求、缺陷、用例、迭代与版本，一个数据源</li>' +
-      '<li>缺陷五态流转，关闭必须带解决结果</li>' +
+      '<li>项目甘特、需求、BUG、用例、迭代与版本，一个数据源</li>' +
+      '<li>BUG五态流转，关闭必须带解决结果</li>' +
       '<li>角色与权限按角色配置，改动即时生效</li></ul>' +
       '<div class="ver">版本 v1.0.0 · 内网部署</div></div>' +
       '<div class="login-right"><h2>登录</h2>' +
@@ -256,7 +256,7 @@
   App.openSearch = function () {
     closeMenus();
     var sp = document.createElement('div'); sp.className = 'searchpop'; sp.id = 'search-pop';
-    sp.innerHTML = '<input type="text" id="gs-input" placeholder="搜索需求 / 缺陷 / 任务 / 用例（Ctrl+K）" autocomplete="off"><div class="res" id="gs-res"></div>';
+    sp.innerHTML = '<input type="text" id="gs-input" placeholder="搜索需求 / BUG / 任务 / 用例（Ctrl+K）" autocomplete="off"><div class="res" id="gs-res"></div>';
     document.body.appendChild(sp);
     var input = document.getElementById('gs-input');
     var res = document.getElementById('gs-res');
@@ -274,11 +274,11 @@
         arr.forEach(function (x) { flat.push({ go: function () { closeMenus(); go(x); } }); html += '<div class="sitem" data-i="' + (flat.length - 1) + '">' + fmt(x) + '</div>'; });
       }
       group('需求', d_requirements, function (x) { return '<span class="code">' + esc(x.code) + '</span><span>' + esc(x.title) + '</span>' + UI.statusTag(x.status); }, function (x) { location.hash = '#/requirements?id=' + x.id; });
-      group('缺陷', d_bugs, function (x) { return '<span class="code">' + esc(x.code) + '</span><span>' + esc(x.title) + '</span>' + UI.sevTag(x.severity) + UI.statusTag(x.status); }, function (x) { App.openBugDetail(x.id); });
+      group('BUG', d_bugs, function (x) { return '<span class="code">' + esc(x.code) + '</span><span>' + esc(x.title) + '</span>' + UI.sevTag(x.severity) + UI.statusTag(x.status); }, function (x) { App.openBugDetail(x.id); });
       group('任务', d_tasks, function (x) { return '<span>' + esc(x.title) + '</span><span class="sub">' + esc(x.start) + ' ~ ' + esc(x.end) + '</span>'; }, function (x) { location.hash = '#/gantt?task=' + x.id; });
       group('用例', d_cases, function (x) { return '<span class="code">' + esc(x.code) + '</span><span>' + esc(x.title) + '</span>' + UI.statusTag(x.status); }, function (x) { location.hash = '#/cases?id=' + x.id; });
       html += '<div class="sgroup">快捷动作</div>';
-      [{ t: '新建缺陷', p: 'bug.create', go: function () { App.openBugCreate(); } }, { t: '进入我的视角', p: null, go: function () { location.hash = '#/me'; } }, { t: '打开设置', p: '@settings', go: function () { if (App.canAny(['set.users', 'set.roles', 'set.fields', 'set.backup', 'set.audit'])) location.hash = '#/settings/users'; } }].forEach(function (a) {
+      [{ t: '新建BUG', p: 'bug.create', go: function () { App.openBugCreate(); } }, { t: '进入我的视角', p: null, go: function () { location.hash = '#/me'; } }, { t: '打开设置', p: '@settings', go: function () { if (App.canAny(['set.users', 'set.roles', 'set.fields', 'set.backup', 'set.audit'])) location.hash = '#/settings/users'; } }].forEach(function (a) {
         if (a.p === '@settings' && !App.canAny(['set.users', 'set.roles', 'set.fields', 'set.backup', 'set.audit'])) return;
         if (a.p && a.p !== '@settings' && !App.can(a.p)) return;
         flat.push({ go: a.go });

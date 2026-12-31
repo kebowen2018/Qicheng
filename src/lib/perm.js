@@ -10,20 +10,20 @@ const PERMS = [
   { key: 'req.create', module: '需求', name: '新建需求', desc: '创建需求并提交评审' },
   { key: 'req.edit', module: '需求', name: '编辑需求与流转', desc: '改字段、推进状态' },
   { key: 'req.delete', module: '需求', name: '删除需求', desc: '物理删除，仅限无关联数据时' },
-  // 缺陷
-  { key: 'bug.view', module: '缺陷', name: '查看缺陷', desc: '缺陷列表、看板、详情' },
-  { key: 'bug.create', module: '缺陷', name: '新建缺陷', desc: '任意入口提交缺陷' },
-  { key: 'bug.edit', module: '缺陷', name: '编辑缺陷', desc: '改标题、描述、严重程度、关联对象等' },
-  { key: 'bug.assign', module: '缺陷', name: '受理与指派', desc: '待分诊 → 待处理，指定负责人' },
-  { key: 'bug.verify', module: '缺陷', name: '验证与关闭', desc: '验证通过 / 验证不通过 / 关闭（必填解决结果）' },
-  { key: 'bug.reopen', module: '缺陷', name: '重新打开', desc: '已关闭 → 待处理（必填原因）' },
-  { key: 'bug.delete', module: '缺陷', name: '删除缺陷', desc: '仅管理员、项目经理默认开启' },
+  // BUG
+  { key: 'bug.view', module: 'BUG', name: '查看BUG', desc: 'BUG列表、看板、详情' },
+  { key: 'bug.create', module: 'BUG', name: '新建BUG', desc: '任意入口提交BUG' },
+  { key: 'bug.edit', module: 'BUG', name: '编辑BUG', desc: '改标题、描述、严重程度、关联对象等' },
+  { key: 'bug.assign', module: 'BUG', name: '受理与指派', desc: '待分诊 → 待处理，指定负责人' },
+  { key: 'bug.verify', module: 'BUG', name: '验证与关闭', desc: '验证通过 / 验证不通过 / 关闭（必填解决结果）' },
+  { key: 'bug.reopen', module: 'BUG', name: '重新打开', desc: '已关闭 → 待处理（必填原因）' },
+  { key: 'bug.delete', module: 'BUG', name: '删除BUG', desc: '仅管理员、项目经理默认开启' },
   // 测试
   { key: 'test.view', module: '测试', name: '查看用例', desc: '用例列表与详情' },
   { key: 'test.manage', module: '测试', name: '维护用例', desc: '新建、编辑、停用 / 启用用例，维护步骤' },
-  { key: 'test.execute', module: '测试', name: '执行与打标', desc: '记录通过 / 失败 / 阻塞，失败转缺陷' },
+  { key: 'test.execute', module: '测试', name: '执行与打标', desc: '记录通过 / 失败 / 阻塞，失败转BUG' },
   // 迭代与版本
-  { key: 'iter.manage', module: '迭代与版本', name: '管理迭代与版本', desc: '新建、编辑、关联需求 / 缺陷、标记已发布' },
+  { key: 'iter.manage', module: '迭代与版本', name: '管理迭代与版本', desc: '新建、编辑、关联需求 / BUG、标记已发布' },
   // 导出与标签
   { key: 'export.data', module: '导出与标签', name: '导出 CSV / 图片', desc: '导出当前筛选结果' },
   { key: 'tag.manage', module: '导出与标签', name: '维护标签与模块', desc: '新建、重命名、删除标签与模块' },

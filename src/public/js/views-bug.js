@@ -1,4 +1,4 @@
-/* 缺陷列表 / 看板 / 详情 / 新建关闭；测试用例与执行 */
+/* BUG列表 / 看板 / 详情 / 新建关闭；测试用例与执行 */
 (function (w) {
   var esc = UI.esc;
   function users() { return (App.state.meta.users || []).filter(function (u) { return u.status === 'active'; }); }
@@ -14,7 +14,7 @@
     });
   }
 
-  /* ================= 缺陷列表 ================= */
+  /* ================= BUG列表 ================= */
   var ViewBugs = { lastQuery: null };
   ViewBugs.render = function (el, q) {
     ViewBugs.lastQuery = q;
@@ -26,9 +26,9 @@
     };
     var selected = {};
     var canCreate = App.can('bug.create');
-    el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">缺陷</h1><span class="sub" id="bg-sub"></span></div><div class="row">' +
+    el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">BUG</h1><span class="sub" id="bg-sub"></span></div><div class="row">' +
       '<div class="row" style="gap:0;border:1px solid var(--line);border-radius:4px;overflow:hidden"><a class="btn btn-sm btn-pri" style="border-radius:0;height:30px" href="#/bugs">列表</a><a class="btn btn-sm" style="border-radius:0;height:30px;border:0" href="#/kanban">看板</a></div>' +
-      (App.can('export.data') ? '<button class="btn" id="bg-export">导出 CSV</button>' : '') + (canCreate ? '<button class="btn btn-pri" id="bg-new">＋ 新建缺陷</button>' : '') + '</div></div>' +
+      (App.can('export.data') ? '<button class="btn" id="bg-export">导出 CSV</button>' : '') + (canCreate ? '<button class="btn btn-pri" id="bg-new">＋ 新建BUG</button>' : '') + '</div></div>' +
       '<div id="bg-stats" class="statrow"></div><div id="bg-body">' + UI.skelRows(6) + '</div>';
     var body = document.getElementById('bg-body');
     function query() {
@@ -114,7 +114,7 @@
           '<table class="tbl"><thead><tr><th style="width:34px"><input type="checkbox" id="ck-all"' + (chkAll ? ' checked' : '') + '></th><th style="width:86px">编号</th><th>标题</th><th style="width:72px">严重</th><th style="width:80px">状态</th><th style="width:84px">指派给</th><th style="width:96px">所属模块</th><th style="width:120px">标签</th><th style="width:104px">应完成日期</th><th style="width:86px">关联需求</th><th style="width:108px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>' +
           '<div class="pager">第 ' + d.page + ' / ' + pages + ' 页 · 共 ' + d.total + ' 条 <select id="bg-size"><option value="20"' + (d.size === 20 ? ' selected' : '') + '>20 条/页</option><option value="50"' + (d.size === 50 ? ' selected' : '') + '>50 条/页</option></select>' +
           '<button class="btn btn-sm" id="bg-prev"' + (d.page <= 1 ? ' disabled' : '') + '>上一页</button><button class="btn btn-sm" id="bg-next"' + (d.page >= pages ? ' disabled' : '') + '>下一页</button></div>'
-          : (hasFilter ? UI.empty('没有符合条件的缺陷', '<button class="btn btn-sm" id="fb-clear">清除筛选</button>') : UI.empty('还没有缺陷记录', canCreate ? '<button class="btn btn-pri btn-sm" id="bg-new2">＋ 新建缺陷</button>' : ''))) + '</div>';
+          : (hasFilter ? UI.empty('没有符合条件的BUG', '<button class="btn btn-sm" id="fb-clear">清除筛选</button>') : UI.empty('还没有BUG记录', canCreate ? '<button class="btn btn-pri btn-sm" id="bg-new2">＋ 新建BUG</button>' : ''))) + '</div>';
       // 事件
       document.getElementById('fb-status').onchange = function () { st.status = this.value; selected = {}; sync(true); };
       document.getElementById('fb-sev').onchange = function () { st.severity = this.value; selected = {}; sync(true); };
@@ -151,14 +151,14 @@
       if (!el) return;
       el.style.display = '';
       el.className = 'banner' + (r.affected ? '' : ' warn');
-      el.innerHTML = '将' + word + ' <b>' + r.affected + '</b> 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条（状态不符或负责人未变化等）' : '') + (r.affected ? '' : '：当前勾选的缺陷里没有符合条件的记录');
+      el.innerHTML = '将' + word + ' <b>' + r.affected + '</b> 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条（状态不符或负责人未变化等）' : '') + (r.affected ? '' : '：当前勾选的BUG里没有符合条件的记录');
     }
     function previewHint(el, text) { el.className = 'banner'; el.textContent = text; }
     function batchAccept(d) {
       var ids = selIds();
       UI.modal({
         title: '批量受理并指派（已选 ' + ids.length + ' 条）', width: 460, okText: '确认受理',
-        body: '<div class="banner">只有「待分诊」的缺陷会被受理，其余状态自动跳过。</div><div class="field"><label><i>*</i>指派给</label><select id="ba-user">' + userOpts('', '请选择负责人') + '</select></div>' +
+        body: '<div class="banner">只有「待分诊」的BUG会被受理，其余状态自动跳过。</div><div class="field"><label><i>*</i>指派给</label><select id="ba-user">' + userOpts('', '请选择负责人') + '</select></div>' +
           '<div class="field"><label>应完成日期（可选，应用到全部）</label><input type="date" id="ba-due"></div>' +
           '<div class="banner" id="ba-prev">选择负责人后显示将受理的条数。</div>',
         onOpen: function (m) {
@@ -186,7 +186,7 @@
       var ids = selIds();
       UI.modal({
         title: '批量指派（已选 ' + ids.length + ' 条）', width: 460, okText: '确认指派',
-        body: '<div class="banner">仅「待处理 / 修复中 / 待验证」的缺陷会被重新指派，其余状态或负责人未变化的自动跳过。</div>' +
+        body: '<div class="banner">仅「待处理 / 修复中 / 待验证」的BUG会被重新指派，其余状态或负责人未变化的自动跳过。</div>' +
           '<div class="field"><label><i>*</i>指派给</label><select id="bs-user">' + userOpts('', '请选择负责人') + '</select></div>' +
           '<div class="banner" id="bs-prev">选择负责人后显示将指派的条数。</div>',
         onOpen: function (m) {
@@ -212,9 +212,9 @@
       var hasTriage = items.some(function (b) { return b.status === '待分诊'; });
       UI.modal({
         title: '批量关闭（已选 ' + ids.length + ' 条）', width: 460, okText: '确认关闭', danger: true,
-        body: '<div class="banner warn">影响 ' + ids.length + ' 条缺陷；仅「待分诊 / 待处理 / 待验证」状态可关闭，其余将跳过。</div>' +
+        body: '<div class="banner warn">影响 ' + ids.length + ' 条BUG；仅「待分诊 / 待处理 / 待验证」状态可关闭，其余将跳过。</div>' +
           '<div class="field"><label><i>*</i>解决结果</label><select id="bc-res">' + (hasTriage ? ['重复', '不采纳', '无法重现'].concat(items.every(function (b) { return b.status === '待分诊'; }) ? [] : ['已修复', '已解决', '设计如此']) : ['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此']).map(function (x) { return '<option>' + x + '</option>'; }).join('') + '</select></div>' +
-          (hasTriage && !items.every(function (b) { return b.status === '待分诊'; }) ? '<div class="sub" style="margin-bottom:8px">包含待分诊缺陷：选择「已修复 / 已解决 / 设计如此」时，待分诊的会被跳过。</div>' : '') +
+          (hasTriage && !items.every(function (b) { return b.status === '待分诊'; }) ? '<div class="sub" style="margin-bottom:8px">包含待分诊BUG：选择「已修复 / 已解决 / 设计如此」时，待分诊的会被跳过。</div>' : '') +
           '<div class="field"><label><i>*</i>关闭说明</label><textarea id="bc-note" rows="2" placeholder="说明关闭原因或验证情况"></textarea></div>' +
           '<div class="banner" id="bc-prev">填写关闭说明后显示将关闭的条数。</div>',
         onOpen: function (m) {
@@ -240,13 +240,13 @@
     load();
   };
 
-  /* ================= 缺陷看板 ================= */
+  /* ================= BUG看板 ================= */
   var ViewKanban = {};
   var KCOLS = ['待处理', '修复中', '待验证', '已关闭'];
   ViewKanban.render = function (el, q) {
-    el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">缺陷看板</h1><span class="sub" id="kb-sub"></span></div><div class="row">' +
+    el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">BUG看板</h1><span class="sub" id="kb-sub"></span></div><div class="row">' +
       '<div class="row" style="gap:0;border:1px solid var(--line);border-radius:4px;overflow:hidden"><a class="btn btn-sm" style="border-radius:0;height:30px;border:0" href="#/bugs">列表</a><a class="btn btn-sm btn-pri" style="border-radius:0;height:30px" href="#/kanban">看板</a></div>' +
-      (App.can('bug.create') ? '<button class="btn btn-pri" id="kb-new">＋ 新建缺陷</button>' : '') + '</div></div>' +
+      (App.can('bug.create') ? '<button class="btn btn-pri" id="kb-new">＋ 新建BUG</button>' : '') + '</div></div>' +
       '<div id="kb-triage" class="banner"></div><div id="kb-body">' + UI.skelRows(6) + '</div>';
     var body = document.getElementById('kb-body');
     document.getElementById('kb-new') && (document.getElementById('kb-new').onclick = function () { App.openBugCreate(); });
@@ -258,8 +258,8 @@
     function canMove(b, to) {
       if (to === b.status) return '';
       var from = b.status, perm = App.state.perms;
-      if (from === '待处理' && to === '修复中') return perm.indexOf('bug.edit') >= 0 ? '' : '没有编辑缺陷的权限，不能开始修复';
-      if (from === '修复中' && to === '待验证') return (perm.indexOf('bug.edit') >= 0) ? '' : '没有编辑缺陷的权限，不能提交修复';
+      if (from === '待处理' && to === '修复中') return perm.indexOf('bug.edit') >= 0 ? '' : '没有编辑BUG的权限，不能开始修复';
+      if (from === '修复中' && to === '待验证') return (perm.indexOf('bug.edit') >= 0) ? '' : '没有编辑BUG的权限，不能提交修复';
       if (from === '待验证' && to === '已关闭') return perm.indexOf('bug.verify') >= 0 ? '' : '仅测试、项目经理或管理员可验证并关闭';
       if (from === '已关闭' && to === '待处理') return perm.indexOf('bug.reopen') >= 0 ? '' : '仅测试、项目经理或管理员可重新打开';
       if (from === '待处理' && to === '已关闭') return perm.indexOf('bug.verify') >= 0 ? '' : '仅测试、项目经理或管理员可关闭';
@@ -278,7 +278,7 @@
             '<div class="row">' + UI.sevTag(b.severity) + '<span class="code">' + esc(b.code) + '</span></div>' +
             '<div class="t">' + esc(b.title) + '</div>' +
             '<div class="m"><span>' + esc(b.assigneeName || '未指派') + '</span><span class="' + (b.overdue ? 'cell-due overdue' : '') + '">' + (b.dueDate || '—') + '</span></div></div>';
-        }).join('') : '<div class="kb-empty">空列 · 暂无缺陷</div>';
+        }).join('') : '<div class="kb-empty">空列 · 暂无BUG</div>';
         return '<div class="kb-col" data-col="' + col + '"><div class="kb-colh"><span>' + col + '</span><span class="sub">' + list.length + '</span></div>' + cards + '</div>';
       }).join('') + '</div>';
       body.querySelectorAll('.kb-card').forEach(function (card) {
@@ -352,13 +352,13 @@
   App.openCloseBugModal = function (b, onDone) {
     var resList = b.status === '待分诊' ? ['重复', '不采纳', '无法重现'] : ['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此'];
     UI.modal({
-      title: '关闭缺陷 · ' + b.code, width: 460, okText: '确认关闭', danger: true,
+      title: '关闭BUG · ' + b.code, width: 460, okText: '确认关闭', danger: true,
       body: '<div class="banner warn">关闭必须选择解决结果并填写说明。关闭后 8 秒内可撤销。</div>' +
         '<div class="field"><label><i>*</i>解决结果</label><select id="cl-res">' + resList.map(function (x) { return '<option>' + x + '</option>'; }).join('') + '</select></div>' +
         '<div class="field"><label><i>*</i>关闭说明</label><textarea id="cl-note" rows="3" placeholder="说明原因或验证情况"></textarea></div>',
       onOk: function (m) {
         var note = m.querySelector('#cl-note').value.trim();
-        if (!note) { UI.toast('关闭缺陷必须填写说明', 'err'); return false; }
+        if (!note) { UI.toast('关闭BUG必须填写说明', 'err'); return false; }
         return API.post('/api/bugs/' + b.id + '/action', { action: 'close', resolution: m.querySelector('#cl-res').value, note: note }).then(function (nd) {
           UI.toast(b.code + ' 已关闭（' + nd.bug.resolution + '）', 'ok');
           if (onDone) onDone(nd.bug);
@@ -380,7 +380,7 @@
     };
   };
 
-  /* ================= 新建缺陷 ================= */
+  /* ================= 新建BUG ================= */
   App.openBugCreate = function (prefill, afterCreate) {
     if (!App.can('bug.create')) return;
     prefill = prefill || {};
@@ -389,7 +389,7 @@
     Promise.all([canViewReq ? API.get('/api/requirements', {}) : Promise.resolve({ items: [] }), API.get('/api/tasks').catch(function () { return { items: [] }; }), Tax.load().catch(function () { return Tax.data; })]).then(function (res) {
       var reqs = res[0].items || [], tasks = res[1].items || [];
       var m = UI.modal({
-        title: '新建缺陷', width: 620, okText: '提交缺陷',
+        title: '新建BUG', width: 620, okText: '提交BUG',
         onOpen: function (mask) { Tax.bindModuleField(mask); Tax.bindTagField(mask); },
         body: (prefill.caseCode ? '<div class="banner">由用例 <b>' + esc(prefill.caseCode) + '</b> 失败转入，已带入标题、步骤与关联需求。</div>' : '') +
           '<div class="field"><label><i>*</i>标题</label><input type="text" id="nb-title" maxlength="120" placeholder="一句话说清什么情况下出了什么问题" value="' + esc(prefill.title || '') + '"><div class="errmsg" id="nb-title-e"></div></div>' +
@@ -408,7 +408,7 @@
           '<div class="field"><label>附件（单个 ≤ 10MB，最多 5 个）</label><div class="row"><input type="file" id="nb-files" multiple style="height:auto;padding:4px"><span class="sub" id="nb-files-e"></span></div></div>',
         onOk: function (mask) {
           var title = mask.querySelector('#nb-title').value.trim();
-          if (!title) { UI.toast('请填写缺陷标题', 'err'); mask.querySelector('#nb-title').focus(); return false; }
+          if (!title) { UI.toast('请填写BUG标题', 'err'); mask.querySelector('#nb-title').focus(); return false; }
           var acceptBox = mask.querySelector('#nb-accept');
           var acceptNow = !!(acceptBox && acceptBox.checked);
           var assigneeId = mask.querySelector('#nb-ass').value;
@@ -442,7 +442,7 @@
     });
   };
 
-  /* ================= 缺陷详情抽屉 ================= */
+  /* ================= BUG详情抽屉 ================= */
   var currentDrawer = null;
   App.openBugDetail = function (id, silent) {
     if (!App.can('bug.view')) return;
@@ -472,12 +472,12 @@
         '<div class="k">来源用例</div><div>' + (bug.caseCode || '暂无') + '</div>' +
         (bug.resolution || bug.closedAt ? '<div class="k">解决结果</div><div>' + esc(bug.resolution || '—') + (bug.closedAt ? ' <span class="sub">' + UI.fmt(bug.closedAt) + '</span>' : '') + '</div>' : '') +
         '</div></div>' +
-        '<div class="sec-title">缺陷描述</div><div style="white-space:pre-wrap;line-height:1.7;margin-bottom:6px">' + (esc(bug.desc) || '<span class="sub">暂无描述</span>') + '</div>' +
+        '<div class="sec-title">BUG描述</div><div style="white-space:pre-wrap;line-height:1.7;margin-bottom:6px">' + (esc(bug.desc) || '<span class="sub">暂无描述</span>') + '</div>' +
         '<div class="sec-title">重现步骤</div><div style="white-space:pre-wrap;line-height:1.7;margin-bottom:6px">' + (esc(bug.steps) || '<span class="sub">暂无步骤</span>') + '</div>' +
         (atts ? '<div class="sec-title">附件</div><div style="margin-bottom:6px">' + atts + '</div>' : '') +
         '<div class="sec-title">处理记录</div>' + (hist ? '<ul class="hist">' + hist + '</ul>' : '<div class="sub">暂无记录</div>') +
         '<div class="sec-title">评论</div><div id="b-comments">' + (comments || '<div class="sub" style="margin-bottom:8px">暂无评论</div>') + '</div>' +
-        '<div class="row" style="margin-top:8px"><textarea id="b-comment" rows="2" placeholder="补充说明或回复（所有能查看缺陷的成员可评论）" style="flex:1"></textarea><button class="btn" id="b-send">发送</button></div>';
+        '<div class="row" style="margin-top:8px"><textarea id="b-comment" rows="2" placeholder="补充说明或回复（所有能查看BUG的成员可评论）" style="flex:1"></textarea><button class="btn" id="b-send">发送</button></div>';
       d.setBody(bodyHtml);
       var footer = '';
       (bug.actions || []).forEach(function (a) { footer += '<button class="btn ' + (a.kind === 'primary' ? 'btn-pri' : '') + '" data-op="' + a.key + '">' + esc(a.label) + '</button>'; });
@@ -492,7 +492,7 @@
       });
       var ed = d.footer.querySelector('#b-edit'); if (ed) ed.onclick = function () { openBugEdit(bug); };
       var dl = d.footer.querySelector('#b-del'); if (dl) dl.onclick = function () {
-        UI.modal({ title: '删除缺陷 ' + bug.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复，处理记录、评论与附件一并删除。</div><div class="field"><label>请输入缺陷编号「' + esc(bug.code) + '」确认</label><input type="text" id="bd-code" autocomplete="off"></div>', onOk: function (mm) { return API.del('/api/bugs/' + bug.id, { confirmCode: mm.querySelector('#bd-code').value.trim() }).then(function () { UI.toast('已删除 ' + bug.code, 'ok'); d.close(); currentDrawer = null; App.onHashChange(); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
+        UI.modal({ title: '删除BUG ' + bug.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复，处理记录、评论与附件一并删除。</div><div class="field"><label>请输入BUG编号「' + esc(bug.code) + '」确认</label><input type="text" id="bd-code" autocomplete="off"></div>', onOk: function (mm) { return API.del('/api/bugs/' + bug.id, { confirmCode: mm.querySelector('#bd-code').value.trim() }).then(function () { UI.toast('已删除 ' + bug.code, 'ok'); d.close(); currentDrawer = null; App.onHashChange(); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
       };
       var send = d.body.querySelector('#b-send'); if (send) send.onclick = function () {
         var ta = d.body.querySelector('#b-comment'); var text = ta.value.trim(); if (!text) { UI.toast('请填写评论内容', 'err'); return; }
@@ -543,7 +543,7 @@
     function openBugEdit(bug) {
       function show() {
         UI.modal({
-          title: '编辑缺陷 ' + bug.code, width: 620, okText: '保存',
+          title: '编辑BUG ' + bug.code, width: 620, okText: '保存',
           onOpen: function (m) { Tax.bindModuleField(m); Tax.bindTagField(m); },
           body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="eb-title" maxlength="120" value="' + esc(bug.title) + '"></div>' +
             '<div class="field"><label>描述</label><textarea id="eb-desc" rows="2">' + esc(bug.desc) + '</textarea></div>' +
@@ -554,7 +554,7 @@
             '<div class="field"><label>标签（可多选，可现场新建）</label>' + Tax.tagField(bug.tagIds || []) + '</div></div>' +
             '<div class="field"><label>应完成日期</label><input type="date" id="eb-due" value="' + esc(bug.dueDate || '') + '"></div>',
           onOk: function (m) {
-            var title = m.querySelector('#eb-title').value.trim(); if (!title) { UI.toast('请填写缺陷标题', 'err'); return false; }
+            var title = m.querySelector('#eb-title').value.trim(); if (!title) { UI.toast('请填写BUG标题', 'err'); return false; }
             return API.put('/api/bugs/' + bug.id, { title: title, desc: m.querySelector('#eb-desc').value, steps: m.querySelector('#eb-steps').value, severity: m.querySelector('#eb-sev').value, priority: m.querySelector('#eb-prio').value, dueDate: m.querySelector('#eb-due').value, moduleId: Tax.selectedModuleId(m), tagIds: Tax.selectedTagIds(m) }).then(function (nd) { UI.toast('已保存', 'ok'); render(nd.bug); App.onHashChange(); }, function (e) { UI.toast(e.message, 'err'); return false; });
           }
         });
@@ -566,7 +566,7 @@
       else render(r.bug);
     }).catch(function (e) {
       if (e.code === 'UNAUTH') return;
-      d.setBody(UI.errorBox(e.message === '缺陷不存在' ? '缺陷不存在或已删除' : '加载失败'));
+      d.setBody(UI.errorBox(e.message === 'BUG不存在' ? 'BUG不存在或已删除' : '加载失败'));
     });
   };
 
@@ -683,8 +683,8 @@
             (canRun && c.status === '启用' ?
               '<div class="card pad"><div class="field"><label>实际结果 / 备注</label><textarea id="ex-actual" rows="2" placeholder="记录实际观察到的现象"></textarea></div>' +
               '<div class="row"><button class="btn" data-res="通过">通过</button><button class="btn" data-res="失败">失败</button><button class="btn" data-res="阻塞">阻塞</button></div>' +
-              '<div class="row" style="margin-top:8px"><span class="sub">选择结果后即写入执行记录；失败后可一键转缺陷。</span></div>' +
-              (c.lastResult === '失败' ? '<div class="row" style="margin-top:8px"><button class="btn btn-pri btn-sm" id="ex-tobug">失败 → 转缺陷（带入用例编号与步骤）</button></div>' : '') + '</div>'
+              '<div class="row" style="margin-top:8px"><span class="sub">选择结果后即写入执行记录；失败后可一键转BUG。</span></div>' +
+              (c.lastResult === '失败' ? '<div class="row" style="margin-top:8px"><button class="btn btn-pri btn-sm" id="ex-tobug">失败 → 转BUG（带入用例编号与步骤）</button></div>' : '') + '</div>'
               : '<div class="banner">' + (c.status === '停用' ? '该用例已停用，不能执行。' : '你没有「执行与打标」权限，执行面板只读。') + '</div>') +
             '<div class="sec-title">执行历史</div>' + (runsHtml ? '<ul class="hist">' + runsHtml + '</ul>' : '<div class="sub">暂无执行记录</div>'));
           d.body.querySelectorAll('[data-res]').forEach(function (b) {
@@ -777,8 +777,8 @@
         if (tip) tip.textContent = '已执行 ' + (stats.pass + stats.fail + stats.block) + ' / ' + queue.length + ' · 通过 ' + stats.pass + ' · 失败 ' + stats.fail + ' · 阻塞 ' + stats.block;
         if (idx >= queue.length) {
           box.innerHTML = '<div class="banner" style="display:block">本轮执行完成：共 ' + queue.length + ' 条，通过 <b>' + stats.pass + '</b> 条，失败 <b>' + stats.fail + '</b> 条，阻塞 <b>' + stats.block + '</b> 条。</div>' +
-            (failed.length ? '<div class="sec-title">失败用例（可一键转缺陷）</div>' + failed.map(function (f) {
-              return '<div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span><span class="code">' + esc(f.code) + '</span> ' + esc(f.title) + '</span><button class="btn btn-sm" data-tobug="' + esc(f.id) + '">转缺陷</button></div>';
+            (failed.length ? '<div class="sec-title">失败用例（可一键转BUG）</div>' + failed.map(function (f) {
+              return '<div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span><span class="code">' + esc(f.code) + '</span> ' + esc(f.title) + '</span><button class="btn btn-sm" data-tobug="' + esc(f.id) + '">转BUG</button></div>';
             }).join('') : '<div class="sub" style="margin-top:8px">本轮没有失败用例。</div>');
           box.querySelectorAll('[data-tobug]').forEach(function (b) {
             b.onclick = function () {
