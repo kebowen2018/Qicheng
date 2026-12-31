@@ -3,7 +3,8 @@
 /* ==========================================================================
    启程（Qicheng）· 一体化研发协同平台 · 服务端
    零第三方依赖（Node >= 12）：JSON 文件存储 + 原子写 + 会话认证 + 审计日志
-   启动：node src/server.js [--port 8080]   或 PORT 环境变量
+   启动：node src/server.js [--port 8081]
+   端口配置：--port/-p 参数 > PORT 环境变量 > config.json 的 port > 默认 8081
    ========================================================================== */
 const http = require('http');
 const fs = require('fs');
@@ -16,11 +17,33 @@ const perm = require('./lib/perm');
 
 const ROOT = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const PORT = (function () {
+const DEFAULT_PORT = 8081;
+function validPort(n) { return typeof n === 'number' && n > 0 && n < 65536 && Math.floor(n) === n; }
+function readConfig() {
+  const f = path.join(ROOT, 'config.json');
+  try {
+    if (!fs.existsSync(f)) return {};
+    const txt = fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '');
+    const o = JSON.parse(txt);
+    return o && typeof o === 'object' ? o : {};
+  } catch (e) {
+    console.error('[启程] config.json 解析失败，已忽略（使用默认配置）：' + (e && e.message));
+    return {};
+  }
+}
+const CONFIG = readConfig();
+const PORT_INFO = (function () {
   const idx = process.argv.findIndex(function (a) { return a === '--port' || a === '-p'; });
-  if (idx > 0) { const n = Number(process.argv[idx + 1]); if (n > 0 && n < 65536) return n; }
-  return Number(process.env.PORT) || 8080;
+  if (idx > 0) { const n = Number(process.argv[idx + 1]); if (validPort(n)) return { port: n, from: '--port 参数' }; }
+  if (process.env.PORT) { const n = Number(process.env.PORT); if (validPort(n)) return { port: n, from: 'PORT 环境变量' }; }
+  if (CONFIG.port !== undefined && CONFIG.port !== null && CONFIG.port !== '') {
+    const n = Number(CONFIG.port);
+    if (validPort(n)) return { port: n, from: 'config.json' };
+    console.error('[启程] config.json 的 port 无效（' + CONFIG.port + '），已使用默认端口 ' + DEFAULT_PORT);
+  }
+  return { port: DEFAULT_PORT, from: '默认' };
 })();
+const PORT = PORT_INFO.port;
 const MAX_BODY = 12 * 1024 * 1024;
 
 function ApiError(code, msg, status) { this.code = code; this.message = msg; this.status = status || 400; }
@@ -196,5 +219,12 @@ require('./lib/routes-work')(route, ApiError);
 require('./lib/routes-admin')(route, ApiError);
 
 const server = http.createServer(handle);
-server.listen(PORT, function () { console.log('[启程] 服务已启动：http://localhost:' + PORT); });
-server.on('error', function (e) { console.error('[启程] 服务启动失败：' + (e && e.message)); process.exit(1); });
+server.listen(PORT, function () { console.log('[启程] 服务已启动：http://localhost:' + PORT + '（端口来源：' + PORT_INFO.from + '）'); });
+server.on('error', function (e) {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error('[启程] 服务启动失败：端口 ' + PORT + ' 已被占用。请修改 config.json 的 port，或用 --port 8180 / PORT 环境变量指定其他端口后重启。');
+  } else {
+    console.error('[启程] 服务启动失败：' + (e && e.message));
+  }
+  process.exit(1);
+});

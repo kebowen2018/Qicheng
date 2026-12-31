@@ -1,0 +1,4 @@
+{
+  "_说明": "端口配置：修改 port 后重启服务生效（1~65535）。临时覆盖：node src/server.js --port 8180 或 set PORT=8180。",
+  "port": 8081
+}

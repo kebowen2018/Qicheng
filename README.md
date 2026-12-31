@@ -11,9 +11,11 @@
 
 ```bash
 # 环境：Node.js >= 12（Win7 可用 12.22.12），零 npm 依赖
-node src/server.js            # 默认端口 8080，可用 --port 8123 或 PORT 环境变量覆盖
-# 浏览器打开 http://localhost:8080
+node src/server.js            # 默认端口 8081，可修改根目录 config.json 的 port，或用 --port 8123 / PORT 环境变量覆盖
+# 浏览器打开 http://localhost:8081
 ```
+
+端口配置：默认 **8081**（避开常被占用的 8080）。改端口只需编辑根目录 `config.json` 的 `port` 后重启服务；优先级为 `--port`/`-p` 参数 > `PORT` 环境变量 > `config.json` > 默认 8081。端口被占用时启动会直接报错并提示修改方式。
 
 首次启动会自动：
 

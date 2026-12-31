@@ -27,6 +27,6 @@ if errorlevel 1 (
   timeout /t 3 /nobreak >nul
 )
 if exist "部署结果.txt" (echo [4/5] 初始账号信息： & type "部署结果.txt") else (echo [4/5] 首次启动后会在本目录生成 部署结果.txt，内含初始管理员密码)
-echo [5/5] 访问地址：http://本机IP:8080 （默认端口 8080，可用 set PORT=8081 修改）
+echo [5/5] 访问地址：http://本机IP:8081 （默认端口 8081，修改本目录 config.json 的 port 后重启生效）
 echo 部署完成。首次登录后请立即修改管理员密码，并在「设置 → 用户管理」为成员建号。
 pause
