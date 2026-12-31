@@ -2,6 +2,7 @@
 data/
 logs/
 部署结果.txt
+node_path.txt
 *.tmp
 
 # 系统与编辑器
@@ -9,3 +10,7 @@ logs/
 Thumbs.db
 .idea/
 .vscode/
+
+# 内置 NSSM 二进制：Git 以 *.exe.b64 文本保存，*.exe 由 scripts/ensure-nssm.js 解码还原（发布包直接带 .exe）
+vendor/nssm/win64/nssm.exe
+vendor/nssm/win32/nssm.exe

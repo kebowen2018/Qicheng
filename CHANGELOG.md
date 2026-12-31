@@ -21,6 +21,7 @@
 - **运维脚本**：`start.bat`、`一键部署.bat`、`install-service.bat`（NSSM 服务）、`start-service.bat`、`reset-admin.bat`（本机重置管理员密码并解锁）、`scripts/smoke.js`（75 项断言，覆盖缺陷完整闭环、越权拒绝、备份恢复等）。
 - **端口配置**：默认监听端口改为 **8081**（避开常被占用的 8080）；取值优先级 `--port`/`-p` 参数 > `PORT` 环境变量 > 根目录 `config.json` 的 `port` > 默认 8081；端口被占用时启动报错并提示修改方式。
 - **初始化与重复部署**：首次启动的初始管理员密码改为随机 12 位（写入 `部署结果.txt` 并在控制台提示，首次登录强制改密）；检测到已有用户数据时只打印「保留现有账号与密码，不重置管理员」，重复执行 `一键部署.bat` / 重启服务都不会改动已有密码；管理员改密成功后自动删除失效的 `部署结果.txt`，`show-account.js` 在管理员已改密时明确提示「保留现有密码，不会重置」而不再回显旧初始密码。
+- **服务模式（Windows 服务 `Qicheng`）**：发布包内置 NSSM 2.24（`vendor\nssm\win64|win32\nssm.exe`，公开领域授权，与旧看板同款方案；Git 仓库以 `*.exe.b64` 文本保存二进制，`scripts/ensure-nssm.js` 在缺少 `.exe` 时自动还原，发布包直接带 `.exe`），`一键部署.bat` 默认把启程注册为 Windows 服务（开机自启、后台无窗口、崩溃自动重启、日志 `logs\service.log` 1MB 轮转），自动 UAC 提权；注册前停止本目录占用的旧启程实例（`scripts/stop-existing.js`，仅 node + `server.js`），端口被其他程序占用时直接中止并提示改端口；自动添加防火墙入站规则 `Qicheng`；新增 `uninstall-service.bat`（停止并卸载服务，保留数据与日志）；未提权或服务失败时回退前台窗口；移除仅用于旧服务包装的 `start-service.bat`。
 - **一键部署修复**：未安装 NSSM 时自动新开服务窗口并轮询 `wait-ready`，就绪后再打印访问地址与账号信息（此前只打印「部署完成」并未启动服务，导致浏览器 127.0.0.1:8081 拒绝连接）；端口被占用 / 启动失败时输出排查步骤。
 - **批处理兼容修复**：5 个 `.bat` 改为纯 ASCII 命令 + `scripts/deploy-msg.js` 输出中文（原 UTF-8 中文批处理在 cmd.exe 下会行偏移错位，出现 `'fs.existsSync' is not recognized` 之类报错，且可能与运行环境相关）。
 - **端口解析**：抽取 `src/lib/port.js`，`server.js` 与 `scripts/port-info.js`、`wait-ready.js`、`net-info.js` 共用同一套 `--port` > `PORT` > `config.json` > 8081 逻辑。
@@ -41,4 +42,5 @@
 - **发布包**：批处理为 CRLF、中文文件名用 GBK 编码且不带 UTF-8 标志，Win7 资源管理器直接解压不乱码。
 - **端口配置**：默认 8081；`--port`/`-p` > `PORT` 环境变量 > `config.json` > 默认 8081；端口占用时给出修改提示。
 - **部署脚本复验（2026-12-31）**：Node 12 + 真实 cmd 下 `一键部署.bat` 首次部署 6 秒完成（未装 NSSM 走服务窗口分支，自动等待就绪并打印地址与账号）、二次运行识别已有服务不重复启动、端口被占走失败提示分支；`start.bat`、`reset-admin.bat` 正常；管理员改密后 `部署结果.txt` 自动删除，重复部署不重置密码。
-- **尚未执行**：Win7 真机/虚拟机实测（留待验收阶段实施方执行）；NSSM 实际注册服务（验证机未安装 NSSM，仅验证了无 NSSM 时脚本的跳过分支）。
+- **服务模式复验（2026-12-31）**：用 NSSM 测试桩（记录参数并模拟 status/install/start/stop/remove）在 Node 12 + 真实 cmd 下跑通 `一键部署.bat`（服务模式成功，退出码 0）、`install-service.bat`（交互模式）、`uninstall-service.bat`（卸载并清理，8081 释放）、NSSM 缺失时回退前台窗口、端口被其他程序占用时中止（不注册服务，退出码 1）；`stop-existing.js` 能识别并只结束占用端口的 node+server.js 实例，非启程程序占用返回 3 不强杀。
+- **尚未执行**：Win7 真机/虚拟机实测（留待验收阶段实施方执行）；NSSM 二进制实际注册服务（本机验证环境会拦截 nssm.exe，无法执行；所用 nssm install/set/start/stop/remove 命令与旧看板 ProjectGanttBoard 生产在用的写法一致，待在目标机首次部署时确认服务出现在 services.msc 并可 `net start Qicheng`）。
