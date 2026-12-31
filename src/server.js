@@ -14,6 +14,7 @@ const U = require('./lib/util');
 const store = require('./lib/store');
 const auth = require('./lib/auth');
 const perm = require('./lib/perm');
+const events = require('./lib/events');
 
 const portLib = require('./lib/port');
 const ROOT = path.join(__dirname, '..');
@@ -154,7 +155,10 @@ function buildCtx(req, res, u, params, body) {
     },
     can: function (p) { return !!ctx.role && perm.can(p, ctx.role); },
     project: function (pid) { const p = store.loadProject(pid || ctx.query.projectId || 'p_default'); if (!p) fail('项目不存在', 404); return p; },
-    saveProject: function (p) { store.saveProject(p); }
+    saveProject: function (p) {
+      store.saveProject(p);
+      try { events.broadcast('data', { projectId: p.id }, ctx.user ? ctx.user.id : null); } catch (e) { /* 推送失败不影响业务 */ }
+    }
   };
   return ctx;
 }
@@ -211,6 +215,26 @@ route('GET', '/api/version', function (ctx) {
     node: process.version, serviceMode: process.env.QICHENG_SERVICE === '1'
   });
 }, { public: true });
+
+/* 实时推送（SSE）：登录用户建立长连接；notify 事件定向推送给被通知人，data 事件通知其他在线会话刷新 */
+route('GET', '/api/events', function (ctx) {
+  const res = ctx.res;
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.write('retry: 3000\n\n');
+  res.write('event: ready\ndata: {"at":"' + STARTED_AT + '"}\n\n');
+  events.subscribe(ctx.user.id, res);
+  const hb = setInterval(function () {
+    try { res.write(': ping\n\n'); } catch (e) { /* 已断开 */ }
+  }, 25000);
+  if (hb.unref) hb.unref();
+  try { ctx.req.socket.setTimeout(0); } catch (e) {}
+  res.on('close', function () { clearInterval(hb); events.unsubscribe(ctx.user.id, res); });
+});
 
 const server = http.createServer(handle);
 server.listen(PORT, function () { console.log('[启程] 服务已启动：http://localhost:' + PORT + '（端口来源：' + PORT_INFO.from + '）'); });

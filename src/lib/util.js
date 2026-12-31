@@ -48,6 +48,26 @@ function csvEscape(v) {
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function toCsv(rows) { return '\ufeff' + rows.map(function (r) { return r.map(csvEscape).join(','); }).join('\r\n'); }
+/* CSV 解析（支持双引号包裹、引号内逗号与换行、"" 转义）；返回二维数组 */
+function parseCsv(text) {
+  const s = String(text === null || text === undefined ? '' : text).replace(/^\ufeff/, '');
+  const rows = [];
+  let row = [], cur = '', inQ = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { cur += '"'; i++; } else inQ = false;
+      } else cur += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur); cur = ''; rows.push(row); row = []; }
+    else if (ch === '\r') { /* 忽略 */ }
+    else cur += ch;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
+}
 function trimStr(v, max) { return String(v === null || v === undefined ? '' : v).trim().slice(0, max || 4000); }
 function isDateStr(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); }
 function sha256(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
@@ -56,5 +76,5 @@ function hmac(s, secret) { return crypto.createHmac('sha256', secret).update(Str
 module.exports = {
   nowIso: nowIso, today: today, pad: pad, uid: uid, randToken: randToken, randPassword: randPassword,
   readJson: readJson, writeJsonAtomic: writeJsonAtomic, ensureDir: ensureDir,
-  toCsv: toCsv, csvEscape: csvEscape, trimStr: trimStr, isDateStr: isDateStr, sha256: sha256, hmac: hmac
+  toCsv: toCsv, csvEscape: csvEscape, parseCsv: parseCsv, trimStr: trimStr, isDateStr: isDateStr, sha256: sha256, hmac: hmac
 };

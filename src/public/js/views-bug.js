@@ -21,6 +21,7 @@
     var st = {
       status: q.status || '', severity: q.severity || '', assigneeId: q.assigneeId || '', kw: q.kw || '',
       open: q.open || '', overdue: q.overdue || '', major: q.major || '', taskId: q.taskId || '', reqId: q.reqId || '', creatorId: q.creatorId || '',
+      moduleId: q.moduleId || '', tagId: q.tagId || '',
       page: Number(q.page) || 1, size: Number(q.size) || 20, sort: q.sort || 'updatedAt_desc'
     };
     var selected = {};
@@ -38,7 +39,7 @@
     function sync(resetPage) { if (resetPage) st.page = 1; UI.setHash('bugs', query(), true); }
     function filtersFromUrl() { return st; }
     function load() {
-      API.get('/api/bugs', query()).then(function (d) { draw(d); }).catch(function (e) { if (e.code !== 'UNAUTH') { body.innerHTML = UI.errorBox(e.message, 'bg-retry'); var b = document.getElementById('bg-retry'); if (b) b.onclick = load; } });
+      Promise.all([API.get('/api/bugs', query()), Tax.load()]).then(function (res) { draw(res[0]); }).catch(function (e) { if (e.code !== 'UNAUTH') { body.innerHTML = UI.errorBox(e.message, 'bg-retry'); var b = document.getElementById('bg-retry'); if (b) b.onclick = load; } });
     }
     function drawStat(d) {
       var s = d.stats;
@@ -73,15 +74,19 @@
       drawStat(d);
       document.getElementById('bg-sub').textContent = '共 ' + d.stats.total + ' 条，未关闭 ' + d.stats.open + ' 条' + (d.total !== d.stats.total ? '；当前筛选 ' + d.total + ' 条' : '');
       var sts = App.state.meta.enums.bugStatus, sevs = App.state.meta.enums.bugSeverity;
-      var hasFilter = st.status || st.severity || st.assigneeId || st.kw || st.open || st.overdue || st.major || st.taskId || st.reqId || st.creatorId;
+      var hasFilter = st.status || st.severity || st.assigneeId || st.kw || st.open || st.overdue || st.major || st.taskId || st.reqId || st.creatorId || st.moduleId || st.tagId;
       var chkAll = d.items.length > 0 && d.items.every(function (b) { return selected[b.id]; });
       var rows = d.items.map(function (b) {
+        var modName = Tax.moduleName(b.moduleId);
+        var tagsHtml = Tax.tagChips(b.tagIds);
         return '<tr class="click ' + (selected[b.id] ? 'sel' : '') + '" data-id="' + b.id + '">' +
           '<td><input type="checkbox" data-ck="' + b.id + '"' + (selected[b.id] ? ' checked' : '') + '></td>' +
           '<td class="code">' + esc(b.code) + '</td>' +
           '<td><span class="ell" title="' + esc(b.title) + '" style="max-width:300px">' + esc(b.title) + '</span></td>' +
           '<td>' + UI.sevTag(b.severity) + '</td><td>' + UI.statusTag(b.status) + '</td>' +
           '<td>' + esc(b.assigneeName || '未指派') + '</td>' +
+          '<td>' + (modName ? esc(modName) : '<span class="sub">—</span>') + '</td>' +
+          '<td>' + (tagsHtml || '<span class="sub">—</span>') + '</td>' +
           '<td class="cell-due ' + (b.overdue ? 'overdue' : '') + '">' + (b.dueDate || '—') + '</td>' +
           '<td class="code">' + (b.reqCode || '—') + '</td>' +
           '<td class="sub">' + UI.fmtShort(b.updatedAt) + '</td></tr>';
@@ -92,17 +97,21 @@
         '<select id="fb-status"><option value="">全部状态</option>' + sts.map(function (s) { return '<option value="' + s + '"' + (st.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
         '<select id="fb-sev"><option value="">全部严重程度</option>' + sevs.map(function (s) { return '<option value="' + s + '"' + (st.severity === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
         '<select id="fb-ass"><option value="">全部指派给</option>' + users().map(function (u) { return '<option value="' + u.id + '"' + (st.assigneeId === u.id ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
-        '<input type="text" id="fb-kw" placeholder="搜索编号 / 标题 / 描述" value="' + esc(st.kw) + '" style="width:200px">' +
+        '<select id="fb-mod"><option value="">全部模块</option>' + (Tax.data.modules || []).map(function (m) { return '<option value="' + esc(m.id) + '"' + (st.moduleId === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select>' +
+        '<select id="fb-tag"><option value="">全部标签</option>' + (Tax.data.tags || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (st.tagId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
+        '<select id="fb-src"><option value="">全部来源</option><option value="mine"' + (st.creatorId && App.state.me && st.creatorId === App.state.me.id ? ' selected' : '') + '>我提交的</option></select>' +
+        '<input type="text" id="fb-kw" placeholder="搜索编号 / 标题 / 描述" value="' + esc(st.kw) + '" style="width:180px">' +
         '<button class="btn btn-sm" id="fb-reset">重置</button>' +
-        (hasFilter ? '<span class="sub">已应用筛选' + (st.taskId ? '：关联任务' : '') + (st.reqId ? '：关联需求' : '') + (st.creatorId ? '：我提交的' : '') + '</span>' : '') +
+        (hasFilter ? '<span class="sub">已应用筛选' + (st.taskId ? '：关联任务' : '') + (st.reqId ? '：关联需求' : '') + (st.creatorId ? '：我提交的' : '') + (st.moduleId ? '：模块' : '') + (st.tagId ? '：标签' : '') + '</span>' : '') +
         '<span class="right"></span>' +
         (selCount ? '<span class="tag blue2">已选 ' + selCount + ' 条</span>' +
           (App.can('bug.assign') ? '<button class="btn btn-sm" id="bb-accept">批量受理</button>' : '') +
+          (App.can('bug.assign') ? '<button class="btn btn-sm" id="bb-assign">批量指派</button>' : '') +
           (App.can('bug.verify') ? '<button class="btn btn-sm" id="bb-close">批量关闭</button>' : '') +
           '<button class="btn btn-sm" id="bb-clear">取消选择</button>' : '') +
         '</div>' +
         '<div class="card" style="overflow:auto">' + (d.items.length ?
-          '<table class="tbl"><thead><tr><th style="width:34px"><input type="checkbox" id="ck-all"' + (chkAll ? ' checked' : '') + '></th><th style="width:86px">编号</th><th>标题</th><th style="width:72px">严重</th><th style="width:80px">状态</th><th style="width:84px">指派给</th><th style="width:104px">应完成日期</th><th style="width:86px">关联需求</th><th style="width:108px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+          '<table class="tbl"><thead><tr><th style="width:34px"><input type="checkbox" id="ck-all"' + (chkAll ? ' checked' : '') + '></th><th style="width:86px">编号</th><th>标题</th><th style="width:72px">严重</th><th style="width:80px">状态</th><th style="width:84px">指派给</th><th style="width:96px">所属模块</th><th style="width:120px">标签</th><th style="width:104px">应完成日期</th><th style="width:86px">关联需求</th><th style="width:108px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>' +
           '<div class="pager">第 ' + d.page + ' / ' + pages + ' 页 · 共 ' + d.total + ' 条 <select id="bg-size"><option value="20"' + (d.size === 20 ? ' selected' : '') + '>20 条/页</option><option value="50"' + (d.size === 50 ? ' selected' : '') + '>50 条/页</option></select>' +
           '<button class="btn btn-sm" id="bg-prev"' + (d.page <= 1 ? ' disabled' : '') + '>上一页</button><button class="btn btn-sm" id="bg-next"' + (d.page >= pages ? ' disabled' : '') + '>下一页</button></div>'
           : (hasFilter ? UI.empty('没有符合条件的缺陷', '<button class="btn btn-sm" id="fb-clear">清除筛选</button>') : UI.empty('还没有缺陷记录', canCreate ? '<button class="btn btn-pri btn-sm" id="bg-new2">＋ 新建缺陷</button>' : ''))) + '</div>';
@@ -110,8 +119,11 @@
       document.getElementById('fb-status').onchange = function () { st.status = this.value; selected = {}; sync(true); };
       document.getElementById('fb-sev').onchange = function () { st.severity = this.value; selected = {}; sync(true); };
       document.getElementById('fb-ass').onchange = function () { st.assigneeId = this.value; selected = {}; sync(true); };
+      document.getElementById('fb-mod').onchange = function () { st.moduleId = this.value; selected = {}; sync(true); };
+      document.getElementById('fb-tag').onchange = function () { st.tagId = this.value; selected = {}; sync(true); };
+      document.getElementById('fb-src').onchange = function () { st.creatorId = this.value === 'mine' ? ((App.state.me && App.state.me.id) || '') : ''; selected = {}; sync(true); };
       var kw = document.getElementById('fb-kw'); kw.oninput = UI.debounce(function () { st.kw = kw.value.trim(); sync(true); }, 350);
-      document.getElementById('fb-reset').onclick = function () { selected = {}; st = { status: '', severity: '', assigneeId: '', kw: '', open: '', overdue: '', major: '', taskId: '', reqId: '', creatorId: '', page: 1, size: st.size, sort: st.sort }; sync(true); };
+      document.getElementById('fb-reset').onclick = function () { selected = {}; st = { status: '', severity: '', assigneeId: '', kw: '', open: '', overdue: '', major: '', taskId: '', reqId: '', creatorId: '', moduleId: '', tagId: '', page: 1, size: st.size, sort: st.sort }; sync(true); };
       var cl = document.getElementById('fb-clear'); if (cl) cl.onclick = function () { document.getElementById('fb-reset').click(); };
       var n2 = document.getElementById('bg-new2'); if (n2) n2.onclick = function () { App.openBugCreate(); };
       body.querySelectorAll('tbody tr[data-id]').forEach(function (tr) {
@@ -125,21 +137,70 @@
       var nx = document.getElementById('bg-next'); if (nx) nx.onclick = function () { st.page++; sync(); };
       var sz = document.getElementById('bg-size'); if (sz) sz.onchange = function () { st.size = Number(sz.value); st.page = 1; sync(); };
       var bbA = document.getElementById('bb-accept'); if (bbA) bbA.onclick = function () { batchAccept(d); };
+      var bbAs = document.getElementById('bb-assign'); if (bbAs) bbAs.onclick = function () { batchAssign(d); };
       var bbC = document.getElementById('bb-close'); if (bbC) bbC.onclick = function () { batchClose(d); };
       var bbCl = document.getElementById('bb-clear'); if (bbCl) bbCl.onclick = function () { selected = {}; draw(d); };
     }
     function selIds() { return Object.keys(selected).filter(function (k) { return selected[k]; }); }
+    function batchPreview(action, extra) {
+      var payload = { ids: selIds(), action: action, dryRun: true };
+      Object.keys(extra || {}).forEach(function (k) { if (extra[k] !== undefined && extra[k] !== '') payload[k] = extra[k]; });
+      return API.post('/api/bugs/batch', payload);
+    }
+    function showPreview(el, r, word) {
+      if (!el) return;
+      el.style.display = '';
+      el.className = 'banner' + (r.affected ? '' : ' warn');
+      el.innerHTML = '将' + word + ' <b>' + r.affected + '</b> 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条（状态不符或负责人未变化等）' : '') + (r.affected ? '' : '：当前勾选的缺陷里没有符合条件的记录');
+    }
+    function previewHint(el, text) { el.className = 'banner'; el.textContent = text; }
     function batchAccept(d) {
       var ids = selIds();
       UI.modal({
         title: '批量受理并指派（已选 ' + ids.length + ' 条）', width: 460, okText: '确认受理',
         body: '<div class="banner">只有「待分诊」的缺陷会被受理，其余状态自动跳过。</div><div class="field"><label><i>*</i>指派给</label><select id="ba-user">' + userOpts('', '请选择负责人') + '</select></div>' +
-          '<div class="field"><label>应完成日期（可选，应用到全部）</label><input type="date" id="ba-due"></div>',
+          '<div class="field"><label>应完成日期（可选，应用到全部）</label><input type="date" id="ba-due"></div>' +
+          '<div class="banner" id="ba-prev">选择负责人后显示将受理的条数。</div>',
+        onOpen: function (m) {
+          var sel = m.querySelector('#ba-user'), due = m.querySelector('#ba-due'), prv = m.querySelector('#ba-prev');
+          function upd() {
+            if (!sel.value) { previewHint(prv, '选择负责人后显示将受理的条数。'); return; }
+            batchPreview('accept', { assigneeId: sel.value, dueDate: due.value }).then(function (r) { showPreview(prv, r, '受理'); }, function () {});
+          }
+          sel.onchange = upd; due.onchange = upd;
+        },
         onOk: function (m) {
           var uid = m.querySelector('#ba-user').value;
           if (!uid) { UI.toast('请选择负责人', 'err'); return false; }
-          return API.post('/api/bugs/batch', { ids: ids, action: 'accept', assigneeId: uid }).then(function (r) {
+          var payload = { ids: ids, action: 'accept', assigneeId: uid };
+          var due = m.querySelector('#ba-due').value;
+          if (due) payload.dueDate = due;
+          return API.post('/api/bugs/batch', payload).then(function (r) {
             UI.toast('已受理 ' + r.affected + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : ''), 'ok');
+            selected = {}; load();
+          }, function (e) { UI.toast(e.message, 'err'); return false; });
+        }
+      });
+    }
+    function batchAssign(d) {
+      var ids = selIds();
+      UI.modal({
+        title: '批量指派（已选 ' + ids.length + ' 条）', width: 460, okText: '确认指派',
+        body: '<div class="banner">仅「待处理 / 修复中 / 待验证」的缺陷会被重新指派，其余状态或负责人未变化的自动跳过。</div>' +
+          '<div class="field"><label><i>*</i>指派给</label><select id="bs-user">' + userOpts('', '请选择负责人') + '</select></div>' +
+          '<div class="banner" id="bs-prev">选择负责人后显示将指派的条数。</div>',
+        onOpen: function (m) {
+          var sel = m.querySelector('#bs-user'), prv = m.querySelector('#bs-prev');
+          sel.onchange = function () {
+            if (!sel.value) { previewHint(prv, '选择负责人后显示将指派的条数。'); return; }
+            batchPreview('assign', { assigneeId: sel.value }).then(function (r) { showPreview(prv, r, '指派'); }, function () {});
+          };
+        },
+        onOk: function (m) {
+          var uid = m.querySelector('#bs-user').value;
+          if (!uid) { UI.toast('请选择负责人', 'err'); return false; }
+          return API.post('/api/bugs/batch', { ids: ids, action: 'assign', assigneeId: uid }).then(function (r) {
+            UI.toast('已指派 ' + r.affected + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : ''), 'ok');
             selected = {}; load();
           }, function (e) { UI.toast(e.message, 'err'); return false; });
         }
@@ -154,7 +215,16 @@
         body: '<div class="banner warn">影响 ' + ids.length + ' 条缺陷；仅「待分诊 / 待处理 / 待验证」状态可关闭，其余将跳过。</div>' +
           '<div class="field"><label><i>*</i>解决结果</label><select id="bc-res">' + (hasTriage ? ['重复', '不采纳', '无法重现'].concat(items.every(function (b) { return b.status === '待分诊'; }) ? [] : ['已修复', '已解决', '设计如此']) : ['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此']).map(function (x) { return '<option>' + x + '</option>'; }).join('') + '</select></div>' +
           (hasTriage && !items.every(function (b) { return b.status === '待分诊'; }) ? '<div class="sub" style="margin-bottom:8px">包含待分诊缺陷：选择「已修复 / 已解决 / 设计如此」时，待分诊的会被跳过。</div>' : '') +
-          '<div class="field"><label><i>*</i>关闭说明</label><textarea id="bc-note" rows="2" placeholder="说明关闭原因或验证情况"></textarea></div>',
+          '<div class="field"><label><i>*</i>关闭说明</label><textarea id="bc-note" rows="2" placeholder="说明关闭原因或验证情况"></textarea></div>' +
+          '<div class="banner" id="bc-prev">填写关闭说明后显示将关闭的条数。</div>',
+        onOpen: function (m) {
+          var res = m.querySelector('#bc-res'), note = m.querySelector('#bc-note'), prv = m.querySelector('#bc-prev');
+          function upd() {
+            if (!note.value.trim()) { previewHint(prv, '填写关闭说明后显示将关闭的条数。'); return; }
+            batchPreview('close', { resolution: res.value, note: note.value.trim() }).then(function (r) { showPreview(prv, r, '关闭'); }, function () {});
+          }
+          res.onchange = upd; note.oninput = UI.debounce(upd, 400);
+        },
         onOk: function (m) {
           var note = m.querySelector('#bc-note').value.trim();
           if (!note) { UI.toast('请填写关闭说明', 'err'); return false; }
@@ -316,10 +386,11 @@
     prefill = prefill || {};
     var canAccept = App.can('bug.assign');
     var canViewReq = App.can('req.view'), canViewTask = App.can('project.view');
-    Promise.all([canViewReq ? API.get('/api/requirements', {}) : Promise.resolve({ items: [] }), API.get('/api/tasks').catch(function () { return { items: [] }; })]).then(function (res) {
+    Promise.all([canViewReq ? API.get('/api/requirements', {}) : Promise.resolve({ items: [] }), API.get('/api/tasks').catch(function () { return { items: [] }; }), Tax.load().catch(function () { return Tax.data; })]).then(function (res) {
       var reqs = res[0].items || [], tasks = res[1].items || [];
       var m = UI.modal({
         title: '新建缺陷', width: 620, okText: '提交缺陷',
+        onOpen: function (mask) { Tax.bindModuleField(mask); Tax.bindTagField(mask); },
         body: (prefill.caseCode ? '<div class="banner">由用例 <b>' + esc(prefill.caseCode) + '</b> 失败转入，已带入标题、步骤与关联需求。</div>' : '') +
           '<div class="field"><label><i>*</i>标题</label><input type="text" id="nb-title" maxlength="120" placeholder="一句话说清什么情况下出了什么问题" value="' + esc(prefill.title || '') + '"><div class="errmsg" id="nb-title-e"></div></div>' +
           '<div class="field"><label>描述</label><textarea id="nb-desc" rows="2" placeholder="现象、期望与影响范围">' + esc(prefill.desc || '') + '</textarea></div>' +
@@ -332,6 +403,8 @@
           (canAccept ? '<div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="nb-accept"> 提交后直接受理并指派（需要选择指派给）</label></div>' : '') +
           '<div class="field"><label>更多字段（关联）</label><div class="grid2"><select id="nb-req"><option value="">不关联需求</option>' + reqs.map(function (r) { return '<option value="' + r.id + '"' + (prefill.reqId === r.id ? ' selected' : '') + '>' + esc(r.code + ' ' + r.title) + '</option>'; }).join('') + '</select>' +
           '<select id="nb-task"><option value="">不关联任务</option>' + tasks.map(function (t) { return '<option value="' + t.id + '">' + esc(t.title) + '</option>'; }).join('') + '</select></div></div>' +
+          '<div class="grid2"><div class="field"><label>所属模块</label>' + Tax.moduleField(null) + '</div>' +
+          '<div class="field"><label>标签（可多选，可现场新建）</label>' + Tax.tagField([]) + '</div></div>' +
           '<div class="field"><label>附件（单个 ≤ 10MB，最多 5 个）</label><div class="row"><input type="file" id="nb-files" multiple style="height:auto;padding:4px"><span class="sub" id="nb-files-e"></span></div></div>',
         onOk: function (mask) {
           var title = mask.querySelector('#nb-title').value.trim();
@@ -350,6 +423,7 @@
               severity: mask.querySelector('#nb-sev').value, priority: mask.querySelector('#nb-prio').value,
               assigneeId: assigneeId || null, dueDate: mask.querySelector('#nb-due').value || '',
               acceptNow: acceptNow, reqId: mask.querySelector('#nb-req').value || null, taskId: mask.querySelector('#nb-task').value || null,
+              moduleId: Tax.selectedModuleId(mask), tagIds: Tax.selectedTagIds(mask),
               caseId: prefill.caseId || null, attachments: atts
             };
             return API.post('/api/bugs', payload).then(function (d) {
@@ -379,7 +453,8 @@
       var canEdit = App.can('bug.edit') && (App.state.role.scope === 'all' || bug.assigneeId === App.state.me.id || bug.createdBy === App.state.me.id);
       d.setHeader('<span class="code" style="font-family:Consolas,monospace;color:var(--pri);font-weight:600">' + esc(bug.code) + '</span>' + UI.sevTag(bug.severity) + UI.statusTag(bug.status) + UI.prioTag(bug.priority));
       var atts = (bug.attachments || []).map(function (a) {
-        return '<a target="_blank" href="/api/bugs/' + bug.id + '/attachments/' + a.id + '">' + esc(a.name) + '</a> <span class="sub">' + (a.size > 1024 ? (a.size / 1024).toFixed(1) + ' KB' : a.size + ' B') + '</span>';
+        var base = '/api/bugs/' + bug.id + '/attachments/' + a.id;
+        return '<a target="_blank" href="' + base + '" title="预览">' + esc(a.name) + '</a> <a class="sub" href="' + base + '?download=1">下载</a> <span class="sub">' + (a.size > 1024 ? (a.size / 1024).toFixed(1) + ' KB' : a.size + ' B') + '</span>';
       }).join('<br>');
       var hist = (bug.history || []).slice().reverse().map(function (h) {
         return '<li><b>' + esc(h.by) + '</b> ' + esc(h.op) + (h.from && h.from !== h.to ? '（' + esc(h.from) + ' → ' + esc(h.to) + '）' : (h.to ? '（' + esc(h.to) + '）' : '')) + (h.resolution ? ' · 解决结果：' + esc(h.resolution) : '') + (h.note ? '：' + esc(h.note) : '') + '<span class="at">' + UI.fmt(h.at) + '</span></li>';
@@ -389,6 +464,8 @@
         '<div class="card pad" style="background:#F7F9FC;border-color:#E7ECF4;margin-bottom:12px"><div class="kv">' +
         '<div class="k">创建人</div><div>' + esc(bug.createdByName || '—') + ' <span class="sub">' + UI.fmt(bug.createdAt) + '</span></div>' +
         '<div class="k">指派给</div><div>' + (bug.assigneeName ? esc(bug.assigneeName) : '<span class="sub">未指派</span>') + '</div>' +
+        '<div class="k">所属模块</div><div>' + (Tax.moduleName(bug.moduleId) ? esc(Tax.moduleName(bug.moduleId)) : '<span class="sub">未分类</span>') + '</div>' +
+        '<div class="k">标签</div><div>' + (Tax.tagChips(bug.tagIds) || '<span class="sub">无</span>') + '</div>' +
         '<div class="k">应完成日期</div><div class="' + (bug.overdue ? 'cell-due overdue' : '') + '">' + (bug.dueDate || '未设置') + (bug.overdue ? '（已逾期）' : '') + '</div>' +
         '<div class="k">关联需求</div><div>' + (bug.reqCode || '暂无') + '</div>' +
         '<div class="k">关联任务</div><div>' + (bug.taskTitle ? esc(bug.taskTitle) : '暂无') + '</div>' +
@@ -464,21 +541,30 @@
       }
     }
     function openBugEdit(bug) {
-      UI.modal({
-        title: '编辑缺陷 ' + bug.code, width: 620, okText: '保存',
-        body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="eb-title" maxlength="120" value="' + esc(bug.title) + '"></div>' +
-          '<div class="field"><label>描述</label><textarea id="eb-desc" rows="2">' + esc(bug.desc) + '</textarea></div>' +
-          '<div class="field"><label>重现步骤</label><textarea id="eb-steps" rows="3">' + esc(bug.steps) + '</textarea></div>' +
-          '<div class="grid2"><div class="field"><label>严重程度</label><select id="eb-sev">' + ['致命', '严重', '一般', '轻微', '待评'].map(function (s) { return '<option' + (bug.severity === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
-          '<div class="field"><label>优先级</label><select id="eb-prio">' + ['P1', 'P2', 'P3', 'P4'].map(function (s) { return '<option' + (bug.priority === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div></div>' +
-          '<div class="field"><label>应完成日期</label><input type="date" id="eb-due" value="' + esc(bug.dueDate || '') + '"></div>',
-        onOk: function (m) {
-          var title = m.querySelector('#eb-title').value.trim(); if (!title) { UI.toast('请填写缺陷标题', 'err'); return false; }
-          return API.put('/api/bugs/' + bug.id, { title: title, desc: m.querySelector('#eb-desc').value, steps: m.querySelector('#eb-steps').value, severity: m.querySelector('#eb-sev').value, priority: m.querySelector('#eb-prio').value, dueDate: m.querySelector('#eb-due').value }).then(function (nd) { UI.toast('已保存', 'ok'); render(nd.bug); App.onHashChange(); }, function (e) { UI.toast(e.message, 'err'); return false; });
-        }
-      });
+      function show() {
+        UI.modal({
+          title: '编辑缺陷 ' + bug.code, width: 620, okText: '保存',
+          onOpen: function (m) { Tax.bindModuleField(m); Tax.bindTagField(m); },
+          body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="eb-title" maxlength="120" value="' + esc(bug.title) + '"></div>' +
+            '<div class="field"><label>描述</label><textarea id="eb-desc" rows="2">' + esc(bug.desc) + '</textarea></div>' +
+            '<div class="field"><label>重现步骤</label><textarea id="eb-steps" rows="3">' + esc(bug.steps) + '</textarea></div>' +
+            '<div class="grid2"><div class="field"><label>严重程度</label><select id="eb-sev">' + ['致命', '严重', '一般', '轻微', '待评'].map(function (s) { return '<option' + (bug.severity === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
+            '<div class="field"><label>优先级</label><select id="eb-prio">' + ['P1', 'P2', 'P3', 'P4'].map(function (s) { return '<option' + (bug.priority === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div></div>' +
+            '<div class="grid2"><div class="field"><label>所属模块</label>' + Tax.moduleField(bug.moduleId) + '</div>' +
+            '<div class="field"><label>标签（可多选，可现场新建）</label>' + Tax.tagField(bug.tagIds || []) + '</div></div>' +
+            '<div class="field"><label>应完成日期</label><input type="date" id="eb-due" value="' + esc(bug.dueDate || '') + '"></div>',
+          onOk: function (m) {
+            var title = m.querySelector('#eb-title').value.trim(); if (!title) { UI.toast('请填写缺陷标题', 'err'); return false; }
+            return API.put('/api/bugs/' + bug.id, { title: title, desc: m.querySelector('#eb-desc').value, steps: m.querySelector('#eb-steps').value, severity: m.querySelector('#eb-sev').value, priority: m.querySelector('#eb-prio').value, dueDate: m.querySelector('#eb-due').value, moduleId: Tax.selectedModuleId(m), tagIds: Tax.selectedTagIds(m) }).then(function (nd) { UI.toast('已保存', 'ok'); render(nd.bug); App.onHashChange(); }, function (e) { UI.toast(e.message, 'err'); return false; });
+          }
+        });
+      }
+      if (!Tax.loaded) Tax.load().then(show, show); else show();
     }
-    API.get('/api/bugs/' + id).then(function (r) { render(r.bug); }).catch(function (e) {
+    API.get('/api/bugs/' + id).then(function (r) {
+      if (!Tax.loaded) Tax.load().then(function () { render(r.bug); }, function () { render(r.bug); });
+      else render(r.bug);
+    }).catch(function (e) {
       if (e.code === 'UNAUTH') return;
       d.setBody(UI.errorBox(e.message === '缺陷不存在' ? '缺陷不存在或已删除' : '加载失败'));
     });
@@ -487,13 +573,28 @@
   /* ================= 测试用例与执行 ================= */
   var ViewCases = {};
   ViewCases.render = function (el, q) {
-    var st = { moduleId: q.moduleId || '', result: q.result || '', kw: q.kw || '' };
+    var st = { moduleId: q.moduleId || '', tagId: q.tagId || '', result: q.result || '', kw: q.kw || '' };
     var canManage = App.can('test.manage'), canRun = App.can('test.execute');
     el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">测试用例与执行</h1><span class="sub" id="cs-sub"></span></div><div class="row">' +
-      (App.can('export.data') ? '<button class="btn" id="cs-export">导出 CSV</button>' : '') + (canManage ? '<button class="btn btn-pri" id="cs-new">＋ 新建用例</button>' : '') + '</div></div><div id="cs-body">' + UI.skelRows(6) + '</div>';
+      (App.can('export.data') ? '<button class="btn" id="cs-export">导出 CSV</button>' : '') +
+      (canManage ? '<button class="btn" id="cs-import">导入用例</button>' : '') +
+      (canRun ? '<button class="btn" id="cs-run">开始执行</button>' : '') +
+      (canManage ? '<button class="btn btn-pri" id="cs-new">＋ 新建用例</button>' : '') + '</div></div><div id="cs-body">' + UI.skelRows(6) + '</div>';
     var body = document.getElementById('cs-body');
+    var lastData = null;
+    function query() {
+      var o = {};
+      Object.keys(st).forEach(function (k) { if (st[k] !== '' && st[k] !== undefined && st[k] !== null) o[k] = st[k]; });
+      return o;
+    }
     function load() {
-      API.get('/api/cases', st).then(function (d) { draw(d); }).catch(function (e) { if (e.code !== 'UNAUTH') body.innerHTML = UI.errorBox(e.message, 'cs-retry'); var b = document.getElementById('cs-retry'); if (b) b.onclick = load; });
+      Promise.all([API.get('/api/cases', query()), Tax.load().catch(function () { return Tax.data; })]).then(function (res) { lastData = res[0]; draw(res[0]); }).catch(function (e) { if (e.code !== 'UNAUTH') { body.innerHTML = UI.errorBox(e.message, 'cs-retry'); var b = document.getElementById('cs-retry'); if (b) b.onclick = load; } });
+    }
+    function modName(id, mods) {
+      var n = Tax.moduleName(id);
+      if (n) return n;
+      var m = (mods || []).filter(function (x) { return x.id === id; })[0];
+      return m ? m.name : '';
     }
     function draw(d) {
       document.getElementById('cs-sub').textContent = '共 ' + d.total + ' 条 · 已执行 ' + d.progress.executed + ' 条 · 通过率 ' + d.progress.passRate + '%（未执行不计入分母，停用用例不计）';
@@ -504,54 +605,64 @@
           return '<div class="role-item ' + (st.moduleId === m.id ? 'on' : '') + '" data-mod="' + m.id + '"><div class="rn">' + esc(m.name) + '</div><div class="rm">' + n + ' 条</div></div>';
         }).join('') + '</div>';
       var rows = d.items.map(function (c) {
-        var mod = mods.filter(function (m) { return m.id === c.moduleId; })[0];
+        var mn = modName(c.moduleId, mods);
         return '<tr class="click" data-id="' + c.id + '"><td class="code">' + esc(c.code) + '</td><td><span class="ell" title="' + esc(c.title) + '">' + esc(c.title) + '</span></td>' +
-          '<td>' + UI.prioTag(c.priority) + '</td><td>' + esc(mod ? mod.name : '—') + '</td><td>' + UI.statusTag(c.lastResult || '未执行') + '</td><td class="code">' + esc(App.state.meta && c.reqCode || '—') + '</td></tr>';
+          '<td>' + UI.prioTag(c.priority) + '</td><td>' + (mn ? esc(mn) : '<span class="sub">—</span>') + '</td><td>' + (Tax.tagChips(c.tagIds) || '<span class="sub">—</span>') + '</td><td>' + UI.statusTag(c.lastResult || '未执行') + (c.status === '停用' ? ' <span class="tag gray">停用</span>' : '') + '</td><td class="code">' + esc(c.reqCode || '—') + '</td></tr>';
       }).join('');
+      var tags = Tax.data.tags || [];
+      var filtered = st.moduleId || st.result || st.kw || st.tagId;
       body.innerHTML = '<div class="two"><div>' + left + '</div><div style="flex:1;min-width:0">' +
         '<div class="filters"><select id="fc-result"><option value="">全部结果</option>' + ['通过', '失败', '阻塞', '未执行'].map(function (x) { return '<option value="' + x + '"' + (st.result === x ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>' +
-        '<input type="text" id="fc-kw" placeholder="搜索编号 / 标题" value="' + esc(st.kw) + '" style="width:200px"><button class="btn btn-sm" id="fc-reset">重置</button>' +
+        '<select id="fc-tag"><option value="">全部标签</option>' + tags.map(function (t) { return '<option value="' + esc(t.id) + '"' + (st.tagId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
+        '<input type="text" id="fc-kw" placeholder="搜索编号 / 标题" value="' + esc(st.kw) + '" style="width:180px"><button class="btn btn-sm" id="fc-reset">重置</button>' +
         '<span class="right sub">执行进度 ' + d.progress.executed + ' / ' + d.progress.total + '</span></div>' +
         '<div class="progbar" style="margin-bottom:10px"><i style="width:' + (d.progress.total ? Math.round(d.progress.executed / d.progress.total * 100) : 0) + '%"></i></div>' +
-        '<div class="card" style="overflow:auto">' + (d.items.length ? '<table class="tbl"><thead><tr><th style="width:86px">编号</th><th>标题</th><th style="width:64px">优先级</th><th style="width:100px">所属模块</th><th style="width:96px">最近结果</th><th style="width:88px">关联需求</th></tr></thead><tbody>' + rows + '</tbody></table>'
-          : (st.result || st.kw || st.moduleId ? UI.empty('没有符合条件的用例', '<button class="btn btn-sm" id="fc-clear">清除筛选</button>') : UI.empty('还没有测试用例', canManage ? '<button class="btn btn-pri btn-sm" id="cs-new2">＋ 新建用例</button>' : ''))) + '</div></div></div>';
+        '<div class="card" style="overflow:auto">' + (d.items.length ? '<table class="tbl"><thead><tr><th style="width:86px">编号</th><th>标题</th><th style="width:64px">优先级</th><th style="width:100px">所属模块</th><th style="width:120px">标签</th><th style="width:110px">最近结果</th><th style="width:88px">关联需求</th></tr></thead><tbody>' + rows + '</tbody></table>'
+          : (filtered ? UI.empty('没有符合条件的用例', '<button class="btn btn-sm" id="fc-clear">清除筛选</button>') : UI.empty('还没有测试用例', canManage ? '<button class="btn btn-pri btn-sm" id="cs-new2">＋ 新建用例</button>' : ''))) + '</div></div></div>';
       body.querySelectorAll('[data-mod]').forEach(function (x) { x.onclick = function () { st.moduleId = x.getAttribute('data-mod'); load(); }; });
       document.getElementById('fc-result').onchange = function () { st.result = this.value; load(); };
+      document.getElementById('fc-tag').onchange = function () { st.tagId = this.value; load(); };
       var kw = document.getElementById('fc-kw'); kw.oninput = UI.debounce(function () { st.kw = kw.value.trim(); load(); }, 350);
-      document.getElementById('fc-reset').onclick = function () { st = { moduleId: '', result: '', kw: '' }; load(); };
-      var cl = document.getElementById('fc-clear'); if (cl) cl.onclick = function () { st = { moduleId: '', result: '', kw: '' }; load(); };
+      document.getElementById('fc-reset').onclick = function () { st = { moduleId: '', tagId: '', result: '', kw: '' }; load(); };
+      var cl = document.getElementById('fc-clear'); if (cl) cl.onclick = function () { st = { moduleId: '', tagId: '', result: '', kw: '' }; load(); };
       var n2 = document.getElementById('cs-new2'); if (n2) n2.onclick = function () { openCaseModal(null, d.modules); };
       body.querySelectorAll('tr[data-id]').forEach(function (tr) { tr.onclick = function () { openCaseDrawer(tr.getAttribute('data-id'), d.modules); }; });
     }
     function openCaseModal(c, modules) {
-      UI.modal({
-        title: c ? '编辑用例 ' + c.code : '新建用例', width: 620, okText: c ? '保存' : '创建用例',
-        body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="cm-title" maxlength="120" value="' + esc(c ? c.title : '') + '"></div>' +
-          '<div class="grid2"><div class="field"><label>所属模块</label><select id="cm-mod"><option value="">未分类</option>' + modules.map(function (m) { return '<option value="' + m.id + '"' + (c && c.moduleId === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select></div>' +
-          '<div class="field"><label>优先级</label><select id="cm-prio">' + ['P0', 'P1', 'P2', 'P3'].map(function (p) { return '<option' + ((c ? c.priority : 'P2') === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div></div>' +
-          '<div class="field"><label>前置条件</label><textarea id="cm-pre" rows="2">' + esc(c ? c.precondition || '' : '') + '</textarea></div>' +
-          '<div class="field"><label>步骤（操作 → 预期）</label><div id="cm-steps"></div><button type="button" class="btn btn-sm" id="cm-add">＋ 添加步骤</button></div>',
-        onOpen: function (m) {
-          var steps = c && c.steps && c.steps.length ? c.steps.slice() : [{ op: '', exp: '' }];
-          var box = m.querySelector('#cm-steps');
-          function drawSteps() {
-            box.innerHTML = '<table class="steps-tbl"><thead><tr><th style="width:22px">#</th><th>操作步骤</th><th>预期结果</th><th style="width:28px"></th></tr></thead><tbody>' + steps.map(function (s, i) {
-              return '<tr><td>' + (i + 1) + '</td><td><textarea rows="1" data-op="' + i + '" style="border:0;padding:2px 4px">' + esc(s.op) + '</textarea></td><td><textarea rows="1" data-exp="' + i + '" style="border:0;padding:2px 4px">' + esc(s.exp) + '</textarea></td><td><button type="button" class="btn-link" data-rm="' + i + '" style="color:var(--red)">删</button></td></tr>';
-            }).join('') + '</tbody></table>';
-            box.querySelectorAll('[data-op]').forEach(function (t) { t.oninput = function () { steps[+t.getAttribute('data-op')].op = t.value; }; });
-            box.querySelectorAll('[data-exp]').forEach(function (t) { t.oninput = function () { steps[+t.getAttribute('data-exp')].exp = t.value; }; });
-            box.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { if (steps.length <= 1) { UI.toast('至少保留一条步骤', 'err'); return; } steps.splice(+b.getAttribute('data-rm'), 1); drawSteps(); }; });
+      Promise.all([Tax.load().catch(function () { return Tax.data; }), API.get('/api/requirements', {}).catch(function () { return { items: [] }; })]).then(function (res) {
+        var reqs = res[1].items || [];
+        UI.modal({
+          title: c ? '编辑用例 ' + c.code : '新建用例', width: 640, okText: c ? '保存' : '创建用例',
+          body: '<div class="field"><label><i>*</i>标题</label><input type="text" id="cm-title" maxlength="120" value="' + esc(c ? c.title : '') + '"></div>' +
+            '<div class="grid2"><div class="field"><label>所属模块</label>' + Tax.moduleField(c ? c.moduleId : null) + '</div>' +
+            '<div class="field"><label>优先级</label><select id="cm-prio">' + ['P0', 'P1', 'P2', 'P3'].map(function (p) { return '<option' + ((c ? c.priority : 'P2') === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div></div>' +
+            '<div class="grid2"><div class="field"><label>关联需求（可选）</label><select id="cm-req"><option value="">不关联需求</option>' + reqs.map(function (r) { return '<option value="' + r.id + '"' + (c && c.reqId === r.id ? ' selected' : '') + '>' + esc(r.code + ' ' + r.title) + '</option>'; }).join('') + '</select></div>' +
+            '<div class="field"><label>标签（可多选，可现场新建）</label>' + Tax.tagField(c ? (c.tagIds || []) : []) + '</div></div>' +
+            '<div class="field"><label>前置条件</label><textarea id="cm-pre" rows="2">' + esc(c ? c.precondition || '' : '') + '</textarea></div>' +
+            '<div class="field"><label>步骤（操作 → 预期）</label><div id="cm-steps"></div><button type="button" class="btn btn-sm" id="cm-add">＋ 添加步骤</button></div>',
+          onOpen: function (m) {
+            Tax.bindModuleField(m); Tax.bindTagField(m);
+            var steps = c && c.steps && c.steps.length ? c.steps.slice() : [{ op: '', exp: '' }];
+            var box = m.querySelector('#cm-steps');
+            function drawSteps() {
+              box.innerHTML = '<table class="steps-tbl"><thead><tr><th style="width:22px">#</th><th>操作步骤</th><th>预期结果</th><th style="width:28px"></th></tr></thead><tbody>' + steps.map(function (s, i) {
+                return '<tr><td>' + (i + 1) + '</td><td><textarea rows="1" data-op="' + i + '" style="border:0;padding:2px 4px">' + esc(s.op) + '</textarea></td><td><textarea rows="1" data-exp="' + i + '" style="border:0;padding:2px 4px">' + esc(s.exp) + '</textarea></td><td><button type="button" class="btn-link" data-rm="' + i + '" style="color:var(--red)">删</button></td></tr>';
+              }).join('') + '</tbody></table>';
+              box.querySelectorAll('[data-op]').forEach(function (t) { t.oninput = function () { steps[+t.getAttribute('data-op')].op = t.value; }; });
+              box.querySelectorAll('[data-exp]').forEach(function (t) { t.oninput = function () { steps[+t.getAttribute('data-exp')].exp = t.value; }; });
+              box.querySelectorAll('[data-rm]').forEach(function (b) { b.onclick = function () { if (steps.length <= 1) { UI.toast('至少保留一条步骤', 'err'); return; } steps.splice(+b.getAttribute('data-rm'), 1); drawSteps(); }; });
+            }
+            drawSteps();
+            m.querySelector('#cm-add').onclick = function () { steps.push({ op: '', exp: '' }); drawSteps(); };
+          },
+          onOk: function (m) {
+            var title = m.querySelector('#cm-title').value.trim(); if (!title) { UI.toast('请填写用例标题', 'err'); return false; }
+            var steps = []; m.querySelectorAll('[data-op]').forEach(function (t, i) { var exp = m.querySelector('[data-exp="' + i + '"]'); steps.push({ op: t.value, exp: exp ? exp.value : '' }); });
+            var payload = { title: title, moduleId: Tax.selectedModuleId(m), priority: m.querySelector('#cm-prio').value, precondition: m.querySelector('#cm-pre').value, steps: steps, reqId: m.querySelector('#cm-req').value || null, tagIds: Tax.selectedTagIds(m) };
+            var p = c ? API.put('/api/cases/' + c.id, payload) : API.post('/api/cases', payload);
+            return p.then(function (r) { UI.toast(c ? '用例已保存' : '用例 ' + r['case'].code + ' 已创建', 'ok'); load(); }, function (e) { UI.toast(e.message, 'err'); return false; });
           }
-          drawSteps();
-          m.querySelector('#cm-add').onclick = function () { steps.push({ op: '', exp: '' }); drawSteps(); };
-        },
-        onOk: function (m) {
-          var title = m.querySelector('#cm-title').value.trim(); if (!title) { UI.toast('请填写用例标题', 'err'); return false; }
-          var steps = []; m.querySelectorAll('[data-op]').forEach(function (t, i) { var exp = m.querySelector('[data-exp="' + i + '"]'); steps.push({ op: t.value, exp: exp ? exp.value : '' }); });
-          var payload = { title: title, moduleId: m.querySelector('#cm-mod').value || null, priority: m.querySelector('#cm-prio').value, precondition: m.querySelector('#cm-pre').value, steps: steps };
-          var p = c ? API.put('/api/cases/' + c.id, payload) : API.post('/api/cases', payload);
-          return p.then(function (r) { UI.toast(c ? '用例已保存' : '用例 ' + r.case.code + ' 已创建', 'ok'); load(); }, function (e) { UI.toast(e.message, 'err'); return false; });
-        }
+        });
       });
     }
     function openCaseDrawer(id, modules) {
@@ -565,7 +676,7 @@
           var mod = (all.modules || []).filter(function (m) { return m.id === c.moduleId; })[0];
           var runsHtml = runs.slice(0, 8).map(function (r) { return '<li><b>' + esc(r.byName) + '</b> 执行结果：' + UI.statusTag(r.result) + (r.actual ? '，实际：' + esc(r.actual) : '') + '<span class="at">' + UI.fmt(r.at) + '</span></li>'; }).join('');
           d.setBody('<h3 style="margin:2px 0 10px;font-size:15px">' + esc(c.title) + '</h3>' +
-            '<div class="card pad" style="background:#F7F9FC;border-color:#E7ECF4;margin-bottom:10px"><div class="kv"><div class="k">所属模块</div><div>' + esc(mod ? mod.name : '未分类') + '</div><div class="k">优先级</div><div>' + esc(c.priority) + '</div><div class="k">最近执行</div><div>' + (c.lastRunAt ? UI.fmt(c.lastRunAt) + ' · ' + esc(c.lastRunBy || '') : '尚未执行') + '</div></div></div>' +
+            '<div class="card pad" style="background:#F7F9FC;border-color:#E7ECF4;margin-bottom:10px"><div class="kv"><div class="k">所属模块</div><div>' + esc(mod ? mod.name : '未分类') + '</div><div class="k">标签</div><div>' + (Tax.tagChips(c.tagIds) || '<span class="sub">无</span>') + '</div><div class="k">优先级</div><div>' + esc(c.priority) + '</div><div class="k">最近执行</div><div>' + (c.lastRunAt ? UI.fmt(c.lastRunAt) + ' · ' + esc(c.lastRunBy || '') : '尚未执行') + '</div></div></div>' +
             '<div class="sec-title">前置条件</div><div style="white-space:pre-wrap;margin-bottom:6px">' + (esc(c.precondition) || '<span class="sub">无</span>') + '</div>' +
             '<div class="sec-title">步骤</div>' + (steps ? '<table class="steps-tbl"><thead><tr><th style="width:24px">#</th><th>操作步骤</th><th>预期结果</th></tr></thead><tbody>' + steps + '</tbody></table>' : '<div class="sub">暂无步骤</div>') +
             '<div class="sec-title">执行面板</div>' +
@@ -582,7 +693,7 @@
               if (res !== '通过' && !actual) { UI.toast('选择「' + res + '」时请填写实际结果，便于定位问题', 'err'); return; }
               API.post('/api/cases/' + c.id + '/run', { result: res, actual: actual }).then(function (nd) {
                 UI.toast(c.code + ' 执行结果：' + res, res === '失败' ? 'warn' : 'ok');
-                c = nd.case;
+                c = nd['case'];
                 API.get('/api/cases/' + c.id + '/runs').then(function (r) { render(r.runs); load(); });
               }, function (e) { UI.toast(e.message, 'err'); });
             };
@@ -598,14 +709,137 @@
           d.setFooter(footer || '<span class="sub">你当前只能查看</span>');
           var ce = d.footer.querySelector('#c-edit'); if (ce) ce.onclick = function () { d.close(); openCaseModal(c, all.modules); };
           var ct = d.footer.querySelector('#c-toggle'); if (ct) ct.onclick = function () {
-            API.post('/api/cases/' + c.id + '/toggle').then(function (nd) { UI.toast('已' + (nd.case.status === '启用' ? '启用' : '停用') + '用例', 'ok'); c = nd.case; render(runs); load(); }, function (e) { UI.toast(e.message, 'err'); });
+            API.post('/api/cases/' + c.id + '/toggle').then(function (nd) { UI.toast('已' + (nd['case'].status === '启用' ? '启用' : '停用') + '用例', 'ok'); c = nd['case']; render(runs); load(); }, function (e) { UI.toast(e.message, 'err'); });
           };
         }
         API.get('/api/cases/' + c.id + '/runs').then(function (r) { render(r.runs); }, function () { render([]); });
       });
     }
-    document.getElementById('cs-export') && (document.getElementById('cs-export').onclick = function () { API.download('/api/export/cases'); });
-    document.getElementById('cs-new') && (document.getElementById('cs-new').onclick = function () { API.get('/api/cases', {}).then(function (d) { openCaseModal(null, d.modules); }); });
+    /* ---------- 导入用例（CSV → 预览 → 确认） ---------- */
+    function openImport() {
+      var preview = null;
+      UI.modal({
+        title: '导入用例（CSV）', width: 700, okText: '确认导入',
+        body: '<div class="banner" style="display:block">CSV 列顺序：<b>标题*、所属模块、优先级(P0-P3)、前置条件、操作步骤、预期结果</b>。<br>标题留空的行视为上一条用例的下一步骤；首行表头会自动跳过。可粘贴文本或选择 .csv 文件（UTF-8）。</div>' +
+          '<div class="field"><label>CSV 文件（可选）</label><input type="file" id="im-file" accept=".csv,text/csv" style="height:auto;padding:4px"></div>' +
+          '<div class="field"><label>CSV 内容</label><textarea id="im-csv" rows="8" placeholder="标题,所属模块,优先级,前置条件,操作步骤,预期结果&#10;登录成功,账号,P0,已注册账号,输入正确的账号密码并提交,进入工作台"></textarea></div>' +
+          '<div class="row" style="margin-bottom:8px"><button type="button" class="btn btn-sm" id="im-preview">校验并预览</button><span class="sub" id="im-hint">先点「校验并预览」，确认可导入条数后再点「确认导入」</span></div>' +
+          '<div id="im-result"></div>',
+        onOpen: function (m) {
+          var ta = m.querySelector('#im-csv'), res = m.querySelector('#im-result');
+          m.querySelector('#im-file').onchange = function () {
+            var f = this.files && this.files[0]; if (!f) return;
+            var r = new FileReader();
+            r.onload = function () { ta.value = String(r.result || ''); preview = null; res.innerHTML = ''; };
+            r.onerror = function () { UI.toast('读取文件失败', 'err'); };
+            r.readAsText(f, 'utf-8');
+          };
+          m.querySelector('#im-preview').onclick = function () {
+            var csv = ta.value;
+            if (!csv.replace(/\s/g, '')) { UI.toast('请粘贴 CSV 内容或选择文件', 'err'); return; }
+            API.post('/api/cases/import/preview', { csv: csv }).then(function (d) {
+              preview = d;
+              var rows = d.items.map(function (it) {
+                return '<tr><td>' + it.line + '</td><td>' + esc(it.title || '（空）') + '</td><td>' + esc(it.moduleName || '—') + (it.moduleNew ? ' <span class="tag orange">新建</span>' : '') + '</td><td>' + esc(it.priority) + '</td><td>' + it.stepCount + '</td><td>' + (it.ok ? '<span class="tag green">可导入</span>' : '<span class="tag red">跳过</span> <span class="sub">' + esc(it.reason || '') + '</span>') + '</td></tr>';
+              }).join('');
+              res.innerHTML = '<div class="banner' + (d.addCount ? '' : ' warn') + '" style="display:block">可导入 <b>' + d.addCount + '</b> 条，跳过 <b>' + d.skipCount + '</b> 条' +
+                (d.newModules && d.newModules.length ? '；将新建模块：' + d.newModules.map(function (x) { return esc(x); }).join('、') + (d.canCreateModule ? '' : '（你没有「维护标签与模块」权限，这些新模块名会被忽略）') : '') + '</div>' +
+                '<div class="card" style="overflow:auto;max-height:230px"><table class="tbl"><thead><tr><th style="width:40px">行</th><th>标题</th><th style="width:110px">模块</th><th style="width:52px">优先级</th><th style="width:48px">步骤</th><th style="width:150px">校验</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+            }, function (e) { UI.toast(e.message, 'err'); });
+          };
+        },
+        onOk: function () {
+          if (!preview) { UI.toast('请先点「校验并预览」', 'err'); return false; }
+          if (!preview.addCount) { UI.toast('没有可导入的用例，请检查 CSV 内容', 'err'); return false; }
+          return API.post('/api/cases/import/commit', { items: preview.items }).then(function (r) {
+            UI.toast('已导入 ' + r.created + ' 条' + (r.skipped && r.skipped.length ? '，跳过 ' + r.skipped.length + ' 条' : ''), 'ok');
+            load();
+          }, function (e) { UI.toast(e.message, 'err'); return false; });
+        }
+      });
+    }
+    /* ---------- 逐条执行 ---------- */
+    function startExec(d) {
+      var list = (d.items || []).filter(function (c) { return c.status === '启用'; });
+      if (!list.length) { UI.toast('当前筛选结果里没有可执行的用例（停用用例不参与执行）', 'err'); return; }
+      var queue = list.filter(function (c) { return (c.lastResult || '未执行') === '未执行'; }).concat(list.filter(function (c) { return (c.lastResult || '未执行') !== '未执行'; }));
+      var idx = 0, stats = { pass: 0, fail: 0, block: 0 }, failed = [];
+      UI.modal({
+        title: '逐条执行用例', width: 720, maskClose: false,
+        footer: '<span class="sub" id="ex-tip" style="margin-right:auto">执行结果即时保存</span><button class="btn" data-x="cancel">结束执行</button>',
+        body: '<div id="ex-box"></div>',
+        onCancel: function () { load(); },
+        onOpen: function (m, close) { drawExec(m, close); }
+      });
+      function drawExec(m, close) {
+        var box = m.querySelector('#ex-box');
+        var tip = m.querySelector('#ex-tip');
+        if (tip) tip.textContent = '已执行 ' + (stats.pass + stats.fail + stats.block) + ' / ' + queue.length + ' · 通过 ' + stats.pass + ' · 失败 ' + stats.fail + ' · 阻塞 ' + stats.block;
+        if (idx >= queue.length) {
+          box.innerHTML = '<div class="banner" style="display:block">本轮执行完成：共 ' + queue.length + ' 条，通过 <b>' + stats.pass + '</b> 条，失败 <b>' + stats.fail + '</b> 条，阻塞 <b>' + stats.block + '</b> 条。</div>' +
+            (failed.length ? '<div class="sec-title">失败用例（可一键转缺陷）</div>' + failed.map(function (f) {
+              return '<div class="row" style="justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)"><span><span class="code">' + esc(f.code) + '</span> ' + esc(f.title) + '</span><button class="btn btn-sm" data-tobug="' + esc(f.id) + '">转缺陷</button></div>';
+            }).join('') : '<div class="sub" style="margin-top:8px">本轮没有失败用例。</div>');
+          box.querySelectorAll('[data-tobug]').forEach(function (b) {
+            b.onclick = function () {
+              var fid = b.getAttribute('data-tobug');
+              var f = failed.filter(function (x) { return x.id === fid; })[0];
+              if (!f) return;
+              close(); load();
+              var stepsText = (f.steps || []).map(function (s, i) { return (i + 1) + '. ' + s.op + '（预期：' + s.exp + '）'; }).join('\n');
+              App.openBugCreate({ title: '[' + f.code + '] ' + f.title + ' 执行失败', desc: (f.precondition ? '前置条件：' + f.precondition + '\n' : '') + (f.actual ? '实际结果：' + f.actual : ''), steps: stepsText, caseId: f.id, caseCode: f.code, reqId: f.reqId || null }, function () { load(); });
+            };
+          });
+          return;
+        }
+        var c = queue[idx];
+        var pct = Math.round(idx / queue.length * 100);
+        var steps = (c.steps || []).map(function (s, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(s.op) + '</td><td>' + esc(s.exp) + '</td></tr>'; }).join('');
+        var mn = Tax.moduleName(c.moduleId);
+        box.innerHTML = '<div class="progbar" style="margin-bottom:8px"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="sub">第 ' + (idx + 1) + ' / ' + queue.length + ' 条</span><span class="sub">' + (c.lastResult && c.lastResult !== '未执行' ? '上次结果：' + esc(c.lastResult) : '尚未执行') + '</span></div>' +
+          '<div class="card pad" style="margin-bottom:10px"><div class="row" style="justify-content:space-between"><b><span class="code">' + esc(c.code) + '</span> ' + esc(c.title) + '</b>' + UI.prioTag(c.priority) + '</div>' +
+          '<div class="sub" style="margin-top:4px">所属模块：' + esc(mn || '未分类') + (c.tagIds && c.tagIds.length ? ' · 标签：' + Tax.tagChips(c.tagIds) : '') + (c.reqCode ? ' · 关联需求：' + esc(c.reqCode) : '') + '</div></div>' +
+          (c.precondition ? '<div class="sec-title">前置条件</div><div style="white-space:pre-wrap;margin-bottom:8px">' + esc(c.precondition) + '</div>' : '') +
+          '<div class="sec-title">步骤</div>' + (steps ? '<table class="steps-tbl" style="margin-bottom:10px"><thead><tr><th style="width:24px">#</th><th>操作步骤</th><th>预期结果</th></tr></thead><tbody>' + steps + '</tbody></table>' : '<div class="sub" style="margin-bottom:10px">暂无可执行步骤</div>') +
+          '<div class="field" id="ex-actual-wrap"><label>实际结果 <span class="sub">（选择「失败 / 阻塞」时必填）</span></label><textarea id="ex-actual" rows="2" placeholder="记录实际观察到的现象"></textarea></div>' +
+          '<div class="row"><button class="btn btn-pri" data-res="通过">通过</button><button class="btn" data-res="失败">失败</button><button class="btn" data-res="阻塞">阻塞</button><button class="btn-link" id="ex-skip" style="margin-left:auto">跳过此条</button></div>';
+        var wrap = box.querySelector('#ex-actual-wrap'), ta = box.querySelector('#ex-actual');
+        ta.oninput = function () { wrap.classList.remove('need-actual'); };
+        box.querySelectorAll('[data-res]').forEach(function (btn) {
+          btn.onclick = function () {
+            var res = btn.getAttribute('data-res');
+            var actual = ta.value.trim();
+            if (res !== '通过' && !actual) {
+              // 失败 / 阻塞时自动展开并聚焦实际结果输入
+              wrap.classList.add('need-actual');
+              ta.rows = 3; ta.focus();
+              UI.toast('选择「' + res + '」时请填写实际结果，便于定位问题', 'err');
+              return;
+            }
+            btn.disabled = true;
+            API.post('/api/cases/' + c.id + '/run', { result: res, actual: actual }).then(function (nd) {
+              c.lastResult = nd['case'].lastResult;
+              if (res === '通过') stats.pass++;
+              else if (res === '失败') { stats.fail++; failed.push({ id: c.id, code: c.code, title: c.title, steps: c.steps || [], reqId: c.reqId || null, precondition: c.precondition || '', actual: actual }); }
+              else stats.block++;
+              idx++;
+              drawExec(m, close);
+              load();
+            }, function (e) { btn.disabled = false; UI.toast(e.message, 'err'); });
+          };
+        });
+        var sk = box.querySelector('#ex-skip');
+        if (sk) sk.onclick = function () { idx++; drawExec(m, close); };
+      }
+    }
+    document.getElementById('cs-export').onclick = function () { API.download('/api/export/cases', query()); };
+    document.getElementById('cs-import').onclick = function () { openImport(); };
+    document.getElementById('cs-run').onclick = function () {
+      if (!lastData) { UI.toast('数据加载中，请稍候', 'err'); return; }
+      startExec(lastData);
+    };
+    document.getElementById('cs-new').onclick = function () { openCaseModal(null, lastData ? lastData.modules : []); };
     load();
   };
 

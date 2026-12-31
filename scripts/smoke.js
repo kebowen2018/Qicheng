@@ -264,6 +264,122 @@ async function main() {
     ok(dis.role.perms.length === 3, '内置角色可调权限点并标记已调整');
     let reset = await api('POST', '/api/roles/member/reset', {}, a.jar);
     ok(reset.role.perms.length === 10 && reset.role.adjusted === false, '内置角色可恢复默认');
+
+    console.log('== 14. 标签与模块 / 批量 / 用例导入 / 导出 / 附件预览 / ZIP 备份 / SSE');
+    // 14.1 分类字典维护
+    let tx = await api('GET', '/api/taxonomy', undefined, a.jar);
+    ok(Array.isArray(tx.tags) && Array.isArray(tx.modules) && tx.modules.length >= 1, '分类字典读取（标签 ' + tx.tags.length + ' / 模块 ' + tx.modules.length + '）');
+    let nt = await api('POST', '/api/taxonomy/tags', { name: '冒烟标签' }, a.jar);
+    const ntg = nt.item.id;
+    let nm = await api('POST', '/api/taxonomy/modules', { name: '冒烟模块' }, a.jar);
+    const nmd = nm.item.id;
+    let dupTag = await request('POST', '/api/taxonomy/tags', { name: '冒烟标签' }, a.jar.c);
+    ok(dupTag.status === 400, '同名标签被拒绝');
+    let memTag = await request('POST', '/api/taxonomy/tags', { name: '成员越权标签' }, users.member.jar.c);
+    ok(memTag.status === 403, '成员不能维护标签与模块');
+    let rn = await api('PUT', '/api/taxonomy/tags/' + ntg, { name: '冒烟标签2' }, a.jar);
+    ok(rn.item.name === '冒烟标签2' && rn.tags.some(function (x) { return x.id === ntg; }), '标签可重命名');
+
+    // 14.2 需求：模块 / 标签 / 筛选 / 批量改状态 / 批量指派
+    let r2 = await api('POST', '/api/requirements', { title: '批量流转需求A', desc: '批量', status: '草稿', priority: 'P2', moduleId: nmd, tagIds: [ntg] }, a.jar);
+    ok(r2.requirement.moduleId === nmd && r2.requirement.tagIds.length === 1, '需求可带所属模块与标签');
+    let r3 = await api('POST', '/api/requirements', { title: '批量流转需求B', desc: '批量', status: '草稿', priority: 'P3', moduleId: nmd }, a.jar);
+    let rqTag = await api('GET', '/api/requirements?tagId=' + ntg, undefined, a.jar);
+    ok(rqTag.items.length === 1 && rqTag.items[0].id === r2.requirement.id, '需求按标签筛选');
+    let rqMod = await api('GET', '/api/requirements?moduleId=' + nmd, undefined, a.jar);
+    ok(rqMod.items.length === 2, '需求按模块筛选');
+    let drySt = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id, r3.requirement.id, r1.requirement.id], action: 'status', op: 'submit', dryRun: true }, a.jar);
+    ok(drySt.affected === 2 && drySt.skipped === 1, '需求批量改状态 dryRun 预览（影响 ' + drySt.affected + ' / 跳过 ' + drySt.skipped + '）');
+    let realSt = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id, r3.requirement.id], action: 'status', op: 'submit' }, a.jar);
+    ok(realSt.affected === 2, '需求批量提交评审生效');
+    let rj = await request('POST', '/api/requirements/batch', { ids: [r2.requirement.id], action: 'status', op: 'reject' }, a.jar.c);
+    ok(rj.status === 400, '批量退回必须填写原因');
+    let assignDry = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id, r3.requirement.id], action: 'assign', ownerId: users.member.id, dryRun: true }, a.jar);
+    ok(assignDry.affected === 2, '需求批量指派预览（影响 ' + assignDry.affected + '）');
+    let assignReal = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id, r3.requirement.id], action: 'assign', ownerId: users.member.id }, a.jar);
+    let rqOwned = await api('GET', '/api/requirements?moduleId=' + nmd, undefined, a.jar);
+    ok(assignReal.affected === 2 && rqOwned.items.every(function (r) { return r.ownerId === users.member.id; }), '需求批量指派生效');
+    let assignSkip = await api('POST', '/api/requirements/batch', { ids: [r2.requirement.id], action: 'assign', ownerId: users.member.id, dryRun: true }, a.jar);
+    ok(assignSkip.affected === 0 && assignSkip.skipped === 1, '负责人未变化的需求被跳过');
+
+    // 14.3 缺陷：模块 / 标签 / 筛选 / 批量指派（dryRun + 跳过同一负责人）
+    let bugTagUp = await api('PUT', '/api/bugs/' + b3.bug.id, { moduleId: nmd, tagIds: [ntg] }, a.jar);
+    ok(bugTagUp.bug.moduleId === nmd && bugTagUp.bug.tagIds.indexOf(ntg) >= 0, '缺陷可设置所属模块与标签');
+    let bugMod = await api('GET', '/api/bugs?moduleId=' + nmd, undefined, a.jar);
+    let bugTagQ = await api('GET', '/api/bugs?tagId=' + ntg, undefined, a.jar);
+    ok(bugMod.total === 1 && bugTagQ.total === 1, '缺陷按模块 / 标签筛选');
+    let bDry = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id, dryRun: true }, a.jar);
+    ok(bDry.affected === 1 && bDry.skipped === 0, '缺陷批量指派 dryRun 预览');
+    let bAssign = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id }, a.jar);
+    ok(bAssign.affected === 1, '缺陷批量指派生效');
+    let bSame = await api('POST', '/api/bugs/batch', { ids: [b3.bug.id], action: 'assign', assigneeId: users.tester.id, dryRun: true }, a.jar);
+    ok(bSame.affected === 0 && bSame.skipped === 1, '指派给同一负责人被跳过');
+
+    // 14.4 用例 CSV 导入（预览 / 提交 / 自动建模块）与用例标签
+    const importCsv = '标题,所属模块,优先级,前置条件,操作步骤,预期结果\n,孤立行,,,没有标题,不会导入\n导入用例一,新模块X,P1,需登录,打开首页,展示工作台\n,新模块X,,,点击新建,弹出表单\n导入用例二,,P3,,执行步骤,预期结果\n';
+    let memImp = await request('POST', '/api/cases/import/preview', { csv: importCsv }, users.member.jar.c);
+    ok(memImp.status === 403, '成员不能导入用例');
+    let pv = await api('POST', '/api/cases/import/preview', { csv: importCsv }, a.jar);
+    let itOne = pv.items.filter(function (x) { return x.title === '导入用例一'; })[0];
+    ok(pv.addCount === 2 && pv.skipCount === 1 && pv.newModules.length === 1 && pv.newModules[0] === '新模块X', '用例导入预览：可导入 ' + pv.addCount + ' / 跳过 ' + pv.skipCount + ' / 新模块 ' + pv.newModules.join(','));
+    ok(itOne && itOne.steps.length === 2, '空标题行并上一条用例的步骤（共 ' + (itOne ? itOne.steps.length : 0) + ' 步）');
+    let cm = await api('POST', '/api/cases/import/commit', { items: pv.items }, a.jar);
+    ok(cm.created === 2 && cm.skipped.length === 1, '用例导入提交：新增 ' + cm.created + ' / 跳过 ' + cm.skipped.length);
+    let csImp = await api('GET', '/api/cases?kw=' + encodeURIComponent('导入用例'), undefined, a.jar);
+    ok(csImp.total === 2 && csImp.modules.some(function (m) { return m.name === '新模块X'; }), '导入用例与自动新建模块生效');
+    let tcImp = csImp.items.filter(function (c) { return c.title === '导入用例一'; })[0];
+    let csUp = await api('PUT', '/api/cases/' + tcImp.id, { moduleId: nmd, tagIds: [ntg] }, a.jar);
+    ok(csUp['case'].tagIds.indexOf(ntg) >= 0, '用例可设置标签与模块');
+    let csTag = await api('GET', '/api/cases?tagId=' + ntg, undefined, a.jar);
+    ok(csTag.total === 1 && csTag.items[0].id === tcImp.id, '用例按标签筛选');
+    let csRun = await api('POST', '/api/cases/' + tcImp.id + '/run', { result: '通过', actual: '' }, users.tester.jar);
+    ok(csRun['case'].lastResult === '通过', '导入的用例可执行打标');
+
+    // 14.5 CSV 导出（含模块 / 标签 / 任务 / 日志）
+    let csvReq = await request('GET', '/api/export/requirements', undefined, a.jar.c);
+    ok(csvReq.status === 200 && csvReq.raw.indexOf('所属模块') >= 0 && csvReq.raw.indexOf('标签') >= 0 && csvReq.raw.indexOf('批量流转需求A') >= 0, '需求 CSV 含模块与标签列');
+    let csvBug = await request('GET', '/api/export/bugs', undefined, a.jar.c);
+    ok(csvBug.status === 200 && csvBug.raw.indexOf('所属模块') >= 0 && csvBug.raw.indexOf('冒烟模块') >= 0, '缺陷 CSV 含模块与标签');
+    let csvTask = await request('GET', '/api/export/tasks?critical=1', undefined, a.jar.c);
+    ok(csvTask.status === 200 && csvTask.raw.indexOf('任务名称') >= 0 && csvTask.raw.indexOf('缺陷闭环开发') >= 0, '甘特任务 CSV 导出（含关键路径过滤）');
+    let csvCase = await request('GET', '/api/export/cases', undefined, a.jar.c);
+    ok(csvCase.status === 200 && csvCase.raw.indexOf('步骤数') >= 0 && csvCase.raw.indexOf('导入用例一') >= 0, '用例 CSV 含步骤数');
+    let csvAudit = await request('GET', '/api/audit/export?type=data', undefined, a.jar.c);
+    ok(csvAudit.status === 200 && csvAudit.raw.indexOf('操作人') >= 0 && csvAudit.raw.indexOf('批量') >= 0, '操作日志导出 CSV');
+
+    // 14.6 删除标签 / 模块级联解除引用
+    let delTag = await api('DELETE', '/api/taxonomy/tags/' + ntg, undefined, a.jar);
+    ok(delTag.ok === true && delTag.affected === 3, '删除标签并解除关联（影响 ' + delTag.affected + ' 个对象）');
+    let delMod = await api('DELETE', '/api/taxonomy/modules/' + nmd, undefined, a.jar);
+    ok(delMod.ok === true && delMod.affected === 4, '删除模块并解除关联（影响 ' + delMod.affected + ' 个对象）');
+    let afterDelReq = await api('GET', '/api/requirements?moduleId=' + nmd, undefined, a.jar);
+    let afterDelBug = await api('GET', '/api/bugs?tagId=' + ntg, undefined, a.jar);
+    ok(afterDelReq.items.length === 0 && afterDelBug.total === 0, '删除后按已删分类筛选为空');
+
+    // 14.7 附件内联预览 / 强制下载
+    let attBug = await api('POST', '/api/bugs', { title: '带附件的缺陷', severity: '一般', attachments: [{ name: '日志.txt', data: 'data:text/plain;base64,' + Buffer.from('hello attachment').toString('base64') }] }, users.tester.jar);
+    ok(attBug.bug.attachments.length === 1 && attBug.bug.attachments[0].name === '日志.txt', '缺陷带附件创建');
+    const attId = attBug.bug.attachments[0].id;
+    let inline = await request('GET', '/api/bugs/' + attBug.bug.id + '/attachments/' + attId, undefined, a.jar.c);
+    ok(inline.status === 200 && /inline/.test(String(inline.headers['content-disposition'] || '')) && inline.raw === 'hello attachment', '附件默认内联预览（inline）');
+    let attachDl = await request('GET', '/api/bugs/' + attBug.bug.id + '/attachments/' + attId + '?download=1', undefined, a.jar.c);
+    ok(attachDl.status === 200 && /attachment/.test(String(attachDl.headers['content-disposition'] || '')), '附件 ?download=1 强制下载');
+
+    // 14.8 ZIP 备份（含附件）/ 恢复 / 导出全部数据
+    let bkz = await api('POST', '/api/backups', { note: 'ZIP 含附件备份' }, a.jar);
+    ok(/\.zip$/.test(bkz.backup.file) && bkz.backup.attachments === 1, 'ZIP 备份记录附件数（' + bkz.backup.attachments + ' 个）');
+    let bkzDl = await request('GET', '/api/backups/' + bkz.backup.id + '/download', undefined, a.jar.c);
+    ok(bkzDl.status === 200 && /application\/zip/.test(String(bkzDl.headers['content-type'] || '')), '备份下载为 ZIP 包');
+    let bkzRes = await api('POST', '/api/backups/' + bkz.backup.id + '/restore', { confirm: '恢复' }, a.jar);
+    ok(bkzRes.ok === true && bkzRes.attachments === 1, 'ZIP 备份可恢复（含附件 ' + bkzRes.attachments + ' 个）');
+    let attAfter = await request('GET', '/api/bugs/' + attBug.bug.id + '/attachments/' + attId, undefined, a.jar.c);
+    ok(attAfter.status === 200 && attAfter.raw === 'hello attachment', '恢复后附件文件内容完整');
+    let allZip = await request('GET', '/api/export/all', undefined, a.jar.c);
+    ok(allZip.status === 200 && /application\/zip/.test(String(allZip.headers['content-type'] || '')), '导出全部数据为 ZIP（含附件）');
+
+    // 14.9 SSE 事件流鉴权
+    let ev401 = await request('GET', '/api/events', undefined, '');
+    ok(ev401.status === 401, '未登录不能订阅实时事件流');
   } catch (e) {
     fail++;
     console.log('  ERROR ' + (e && e.stack || e));

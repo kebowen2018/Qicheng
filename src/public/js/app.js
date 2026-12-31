@@ -34,10 +34,35 @@
   };
 
   /* ---------- 登录 ---------- */
+  var sse = null;
+  App.stopSse = function () { if (sse) { try { sse.close(); } catch (e) {} sse = null; } };
+  App.startSse = function () {
+    App.stopSse();
+    if (!w.EventSource) return;
+    try {
+      sse = new EventSource('/api/events');
+      sse.addEventListener('notify', function (ev) {
+        var n = null; try { n = JSON.parse(ev.data); } catch (e) {}
+        App.refreshNotif();
+        if (n && n.text) UI.toast(n.text);
+      });
+      sse.addEventListener('data', function () { App.onRemoteData(); });
+    } catch (e) { sse = null; }
+  };
+  App.onRemoteData = function () {
+    if (!App.state.me) return;
+    if (document.querySelector('#layer .mask')) return;
+    var ae = document.activeElement;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return;
+    if (!App.state.current) return;
+    App.route();
+  };
   function viewLogin(notice) {
     App.state.me = null;
     App.state.forced = false;
     clearNotifTimer();
+    App.stopSse();
+    if (w.Tax) Tax.loaded = false;
     var app = document.getElementById('app');
     app.innerHTML = '<div class="login-wrap"><div class="login-card">' +
       '<div class="login-left"><h1>启程</h1><p>一体化研发协同平台</p><ul>' +
@@ -163,6 +188,7 @@
     document.getElementById('proj-sel') && (document.getElementById('proj-sel').onchange = function () {
       App.state.projectId = this.value;
       try { localStorage.setItem('qc_pid', this.value); } catch (e) {}
+      if (w.Tax) { Tax.loaded = false; Tax.load(true).catch(function () {}); }
       App.onHashChange();
     });
     document.getElementById('btn-search').onclick = App.openSearch;
@@ -185,6 +211,7 @@
       document.addEventListener('mousedown', outsideClose);
     };
     App.refreshNotif();
+    App.startSse();
   }
   function outsideClose(e) { if (!e.target.closest || (!e.target.closest('.menu') && !e.target.closest('.pop') && !e.target.closest('.searchpop') && !e.target.closest('#btn-avatar') && !e.target.closest('#btn-bell') && !e.target.closest('#btn-search'))) closeMenus(); }
   function closeMenus() {
@@ -302,7 +329,11 @@
     var v = w[viewName];
     if (!v) { viewEl.innerHTML = UI.empty('页面不存在'); return; }
     viewEl.innerHTML = '<div class="loading">加载中…</div>';
-    try { v.render(viewEl, p.query); } catch (e) { console.error(e); viewEl.innerHTML = UI.errorBox('页面加载失败，请重试'); }
+    function paint() {
+      if (App.state.current !== key) return;
+      try { v.render(viewEl, p.query); } catch (e) { console.error(e); viewEl.innerHTML = UI.errorBox('页面加载失败，请重试'); }
+    }
+    if (w.Tax && !Tax.loaded) Tax.load(true).then(paint, paint); else paint();
   };
   App.onHashChange = function () { if (App.state.me) App.route(); };
   window.addEventListener('hashchange', App.onHashChange);

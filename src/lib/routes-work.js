@@ -12,6 +12,49 @@ module.exports = function (route, ApiError) {
   function isOverdue(b) { return openBug(b) && b.dueDate && b.dueDate < U.today(); }
   function userName(ctx, id) { if (!id) return ''; const u = ctx.findUser(id); return u ? u.name : ''; }
 
+  /* 标签 / 模块：只保留本项目内存在的 id；旧数据兼容（缺陷历史上用 tags 存标签） */
+  function cleanTagIds(p, arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [];
+    arr.forEach(function (id) { if (id && byId(p.tags || [], id) && out.indexOf(id) < 0) out.push(id); });
+    return out;
+  }
+  function bugTagIds(b) { return Array.isArray(b.tagIds) ? b.tagIds : (Array.isArray(b.tags) ? b.tags : []); }
+  function caseTagIds(c) { return Array.isArray(c.tagIds) ? c.tagIds : []; }
+  function cleanModuleId(p, id) {
+    if (!id) return null;
+    const m = byId(p.modules || [], id);
+    return m ? m.id : null;
+  }
+  function taxNames(p, kind, ids) {
+    const arr = kind === 'tags' ? (p.tags || []) : (p.modules || []);
+    const names = [];
+    (ids || []).forEach(function (id) { const x = byId(arr, id); if (x) names.push(x.name); });
+    return names.join('、');
+  }
+  function daysSpan(a, b) {
+    const pa = String(a).split('-'), pb = String(b).split('-');
+    return Math.round((Date.UTC(+pb[0], +pb[1] - 1, +pb[2]) - Date.UTC(+pa[0], +pa[1] - 1, +pa[2])) / 86400000);
+  }
+  /* 关键路径（与前端 criticalSet 同一算法）：返回在最长链上的任务 id 集合 */
+  function criticalSet(tasks) {
+    const map = {}; tasks.forEach(function (t) { map[t.id] = t; });
+    const memo = {};
+    function ef(t) {
+      if (memo[t.id] !== undefined) return memo[t.id];
+      memo[t.id] = -1;
+      let maxDep = 0;
+      (t.depIds || []).forEach(function (d) { const x = map[d]; if (x && memo[x.id] !== -1) maxDep = Math.max(maxDep, ef(x)); });
+      const dur = daysSpan(t.start, t.end) + 1;
+      memo[t.id] = maxDep + Math.max(1, dur);
+      return memo[t.id];
+    }
+    let total = 0; tasks.forEach(function (t) { total = Math.max(total, ef(t)); });
+    const set = {};
+    tasks.forEach(function (t) { if (ef(t) === total) set[t.id] = true; });
+    return set;
+  }
+
   /* ================= 任务 / 甘特 ================= */
   route('GET', '/api/tasks', function (ctx) {
     const p = ctx.project();
@@ -100,6 +143,8 @@ module.exports = function (route, ApiError) {
     if (q.priority) list = list.filter(function (r) { return r.priority === q.priority; });
     if (q.ownerId) list = list.filter(function (r) { return r.ownerId === q.ownerId; });
     if (q.iterationId) list = list.filter(function (r) { return r.iterationId === q.iterationId; });
+    if (q.moduleId) list = list.filter(function (r) { return (r.moduleId || '') === q.moduleId; });
+    if (q.tagId) list = list.filter(function (r) { return (r.tagIds || []).indexOf(q.tagId) >= 0; });
     if (q.kw) { const kw = String(q.kw).toLowerCase(); list = list.filter(function (r) { return (r.code + r.title + (r.desc || '')).toLowerCase().indexOf(kw) >= 0; }); }
     list.sort(function (a, b) { return (b.updatedAt || '').localeCompare(a.updatedAt || ''); });
     return list;
@@ -122,7 +167,7 @@ module.exports = function (route, ApiError) {
       acceptance: Array.isArray(b.acceptance) ? b.acceptance.filter(function (x) { return String(x).trim(); }).map(function (x) { return { id: U.uid('ac'), text: U.trimStr(x, 200), done: false }; }) : [],
       status: b.status === '待评审' ? '待评审' : '草稿', priority: ['P0', 'P1', 'P2', 'P3'].indexOf(b.priority) >= 0 ? b.priority : 'P2',
       ownerId: b.ownerId || null, iterationId: b.iterationId || null, versionId: b.versionId || null,
-      tagIds: Array.isArray(b.tagIds) ? b.tagIds : [], moduleId: b.moduleId || null,
+      tagIds: cleanTagIds(p, b.tagIds), moduleId: cleanModuleId(p, b.moduleId),
       createdBy: ctx.user.id, createdAt: now, updatedAt: now,
       history: [{ at: now, by: ctx.user.name, from: '', to: r_statusOf(b), op: '新建' }]
     };
@@ -148,8 +193,8 @@ module.exports = function (route, ApiError) {
     if (b.ownerId !== undefined) r.ownerId = b.ownerId || null;
     if (b.iterationId !== undefined) r.iterationId = b.iterationId || null;
     if (b.versionId !== undefined) r.versionId = b.versionId || null;
-    if (b.moduleId !== undefined) r.moduleId = b.moduleId || null;
-    if (Array.isArray(b.tagIds)) r.tagIds = b.tagIds;
+    if (b.moduleId !== undefined) r.moduleId = cleanModuleId(p, b.moduleId);
+    if (Array.isArray(b.tagIds)) r.tagIds = cleanTagIds(p, b.tagIds);
     if (Array.isArray(b.acceptance)) {
       r.acceptance = b.acceptance.map(function (a) {
         if (typeof a === 'string') return { id: U.uid('ac'), text: U.trimStr(a, 200), done: false };
@@ -175,34 +220,98 @@ module.exports = function (route, ApiError) {
     ctx.ok({ ok: true });
   }, { perm: 'req.delete' });
 
-  route('POST', '/api/requirements/:id/action', function (ctx) {
-    const p = ctx.project();
-    const r = byId(p.requirements, ctx.params.id);
-    if (!r) ctx.fail('需求不存在', 404);
-    if (!ctx.perm.scopeAllows(ctx.role, ctx.user, { ownerId: r.ownerId, createdBy: r.createdBy })) ctx.fail('只能流转自己负责的需求', 403);
-    const action = ctx.body.action;
-    const note = U.trimStr(ctx.body.note, 300);
-    const isMgr = ctx.role.key === 'admin' || ctx.role.key === 'manager' || ctx.can('req.delete');
-    const map = { submit: ['草稿', '待评审', '提交评审'], confirm: ['待评审', '已确认', '确认'], reject: ['待评审', '草稿', '退回'], start: ['已确认', '实现中', '开始实现'], online: ['实现中', '已上线', '上线'], close: ['已上线|已确认|实现中', '已关闭', '关闭'] };
-    const def = map[action];
-    if (!def) ctx.fail('不支持的操作');
+  const REQ_ACTION_MAP = { submit: ['草稿', '待评审', '提交评审'], confirm: ['待评审', '已确认', '确认'], reject: ['待评审', '草稿', '退回'], start: ['已确认', '实现中', '开始实现'], online: ['实现中', '已上线', '上线'], close: ['已上线|已确认|实现中', '已关闭', '关闭'] };
+  /* 需求状态机与权限校验：单条流转与批量改状态共用同一套规则，保证口径一致 */
+  function reqActionCheck(ctx, r, action, note) {
+    if (!ctx.perm.scopeAllows(ctx.role, ctx.user, { ownerId: r.ownerId, createdBy: r.createdBy })) return { ok: false, msg: '只能流转自己负责的需求', status: 403 };
+    const def = REQ_ACTION_MAP[action];
+    if (!def) return { ok: false, msg: '不支持的操作', status: 400 };
     const froms = def[0].split('|');
-    if (froms.indexOf(r.status) < 0) ctx.fail('当前状态「' + r.status + '」不能执行该操作');
-    if (['confirm', 'reject', 'online', 'close'].indexOf(action) >= 0 && !isMgr) ctx.fail('仅项目经理或管理员可执行该操作', 403);
-    if (action === 'submit' && !(r.createdBy === ctx.user.id || isMgr)) ctx.fail('仅创建人或项目经理可提交评审', 403);
-    if (action === 'start' && !(r.ownerId === ctx.user.id || isMgr)) ctx.fail('仅负责人或项目经理可开始实现', 403);
-    if (action === 'reject' && !note) ctx.fail('退回请填写原因');
+    if (froms.indexOf(r.status) < 0) return { ok: false, msg: '当前状态「' + r.status + '」不能执行该操作', status: 400 };
+    const isMgr = ctx.role.key === 'admin' || ctx.role.key === 'manager' || ctx.can('req.delete');
+    if (['confirm', 'reject', 'online', 'close'].indexOf(action) >= 0 && !isMgr) return { ok: false, msg: '仅项目经理或管理员可执行该操作', status: 403 };
+    if (action === 'submit' && !(r.createdBy === ctx.user.id || isMgr)) return { ok: false, msg: '仅创建人或项目经理可提交评审', status: 403 };
+    if (action === 'start' && !(r.ownerId === ctx.user.id || isMgr)) return { ok: false, msg: '仅负责人或项目经理可开始实现', status: 403 };
+    if (action === 'reject' && !note) return { ok: false, msg: '退回请填写原因', status: 400 };
+    return { ok: true, def: def };
+  }
+  function reqActionApply(ctx, r, action, def, note, opLabel) {
     const now = U.nowIso();
     r.history = r.history || [];
-    r.history.push({ at: now, by: ctx.user.name, from: r.status, to: def[1], op: def[2], note: note });
+    r.history.push({ at: now, by: ctx.user.name, from: r.status, to: def[1], op: opLabel || def[2], note: note });
     r.status = def[1];
     if (action === 'online') r.onlineAt = now;
     if (action === 'close') r.closedAt = now;
     r.updatedAt = now;
+  }
+  route('POST', '/api/requirements/:id/action', function (ctx) {
+    const p = ctx.project();
+    const r = byId(p.requirements, ctx.params.id);
+    if (!r) ctx.fail('需求不存在', 404);
+    const action = ctx.body.action;
+    const note = U.trimStr(ctx.body.note, 300);
+    const chk = reqActionCheck(ctx, r, action, note);
+    if (!chk.ok) ctx.fail(chk.msg, chk.status);
+    const def = chk.def;
+    reqActionApply(ctx, r, action, def, note);
     ctx.saveProject(p);
     ctx.audit('data', '需求流转', r.code + ' ' + def[2] + '（' + def[1] + '）');
     if (r.ownerId && r.ownerId !== ctx.user.id) store.notify(r.ownerId, '需求 ' + r.code + ' 已' + def[2] + '：' + r.title, 'req', '#/requirements');
     ctx.ok({ requirement: enrichReq(ctx, p, r) });
+  }, { perm: 'req.edit' });
+
+  /* 需求批量：批量改状态（按同一状态机逐条判定，不允许的跳过并说明原因）、批量指派负责人 */
+  route('POST', '/api/requirements/batch', function (ctx) {
+    const p = ctx.project();
+    const ids = Array.isArray(ctx.body.ids) ? ctx.body.ids : [];
+    const action = ctx.body.action;
+    const dry = !!ctx.body.dryRun;
+    if (!ids.length) ctx.fail('请先选择需求');
+    if (action === 'status') {
+      const op = ctx.body.op;
+      const note = U.trimStr(ctx.body.note, 300);
+      if (!REQ_ACTION_MAP[op]) ctx.fail('不支持的操作');
+      if (op === 'reject' && !note) ctx.fail('退回请填写原因');
+      let n = 0; const skipped = [];
+      ids.forEach(function (id) {
+        const r = byId(p.requirements, id);
+        if (!r) { skipped.push({ code: id, reason: '需求不存在' }); return; }
+        const chk = reqActionCheck(ctx, r, op, note);
+        if (!chk.ok) { skipped.push({ code: r.code, reason: chk.msg }); return; }
+        n++;
+        if (dry) return;
+        reqActionApply(ctx, r, op, chk.def, note, '批量' + chk.def[2]);
+        if (r.ownerId && r.ownerId !== ctx.user.id) store.notify(r.ownerId, '需求 ' + r.code + ' 已' + chk.def[2] + '：' + r.title, 'req', '#/requirements');
+      });
+      if (!dry) {
+        if (!n) ctx.fail('没有符合条件的需求（需权限与状态都允许）');
+        ctx.saveProject(p);
+        ctx.audit('data', '批量流转需求', op + '：成功 ' + n + ' 条，跳过 ' + skipped.length + ' 条');
+      }
+      ctx.ok({ affected: n, skipped: skipped.length, details: skipped.slice(0, 30) });
+    } else if (action === 'assign') {
+      const ownerId = ctx.body.ownerId || '';
+      if (!ownerId) ctx.fail('请选择负责人');
+      const au = ctx.findUser(ownerId);
+      if (!au || au.status !== 'active') ctx.fail('负责人不存在或已停用');
+      let n = 0; const skipped = [];
+      ids.forEach(function (id) {
+        const r = byId(p.requirements, id);
+        if (!r) { skipped.push({ code: id, reason: '需求不存在' }); return; }
+        if (!ctx.perm.scopeAllows(ctx.role, ctx.user, { ownerId: r.ownerId, createdBy: r.createdBy })) { skipped.push({ code: r.code, reason: '只能指派自己负责或创建的需求' }); return; }
+        if (r.ownerId === ownerId) { skipped.push({ code: r.code, reason: '负责人未变化' }); return; }
+        n++;
+        if (dry) return;
+        r.ownerId = ownerId; r.updatedAt = U.nowIso();
+        if (ownerId !== ctx.user.id) store.notify(ownerId, '需求 ' + r.code + ' 已指派给你：' + r.title, 'req', '#/requirements');
+      });
+      if (!dry) {
+        if (!n) ctx.fail('没有符合条件的需求（需权限与数据范围允许）');
+        ctx.saveProject(p);
+        ctx.audit('data', '批量指派需求', '指派给 ' + au.name + '：成功 ' + n + ' 条，跳过 ' + skipped.length + ' 条');
+      }
+      ctx.ok({ affected: n, skipped: skipped.length, details: skipped.slice(0, 30) });
+    } else ctx.fail('不支持的操作');
   }, { perm: 'req.edit' });
 
   function notifyManagers(ctx, text, kind, link) {
@@ -251,7 +360,7 @@ module.exports = function (route, ApiError) {
       createdBy: b.createdBy, createdByName: userName(ctx, b.createdBy), createdAt: b.createdAt, updatedAt: b.updatedAt,
       dueDate: b.dueDate || '', overdue: isOverdue(b), reqId: b.reqId || null, reqCode: req ? req.code : '', taskId: b.taskId || null, taskTitle: task ? task.title : '',
       caseId: b.caseId || null, caseCode: cs ? cs.code : '', resolution: b.resolution || '', closeNote: b.closeNote || '',
-      closedAt: b.closedAt || null, tags: b.tags || [], moduleId: b.moduleId || null,
+      closedAt: b.closedAt || null, tags: bugTagIds(b), tagIds: bugTagIds(b), moduleId: b.moduleId || null,
       attachments: b.attachments || [], history: b.history || [], comments: b.comments || [],
       actions: bugActions(ctx, b)
     };
@@ -264,6 +373,8 @@ module.exports = function (route, ApiError) {
     if (q.creatorId) list = list.filter(function (b) { return b.createdBy === q.creatorId; });
     if (q.reqId) list = list.filter(function (b) { return b.reqId === q.reqId; });
     if (q.taskId) list = list.filter(function (b) { return b.taskId === q.taskId; });
+    if (q.moduleId) list = list.filter(function (b) { return (b.moduleId || '') === q.moduleId; });
+    if (q.tagId) list = list.filter(function (b) { return bugTagIds(b).indexOf(q.tagId) >= 0; });
     if (q.open === '1') list = list.filter(openBug);
     if (q.overdue === '1') list = list.filter(isOverdue);
     if (q.major === '1') list = list.filter(function (b) { return openBug(b) && (b.severity === '致命' || b.severity === '严重'); });
@@ -327,7 +438,8 @@ module.exports = function (route, ApiError) {
       priority: ['P1', 'P2', 'P3', 'P4'].indexOf(b.priority) >= 0 ? b.priority : 'P3',
       status: '待分诊', assigneeId: null, createdBy: ctx.user.id, createdAt: now, updatedAt: now,
       dueDate: U.isDateStr(b.dueDate) ? b.dueDate : '', reqId: b.reqId || null, taskId: b.taskId || null, caseId: b.caseId || null,
-      tags: Array.isArray(b.tags) ? b.tags : [], moduleId: b.moduleId || null, resolution: '', closeNote: '', closedAt: null,
+      tagIds: cleanTagIds(p, Array.isArray(b.tagIds) ? b.tagIds : b.tags),
+      moduleId: cleanModuleId(p, b.moduleId), resolution: '', closeNote: '', closedAt: null,
       attachments: [], history: [{ at: now, by: ctx.user.name, from: '', to: '待分诊', op: '新建', note: '' }], comments: []
     };
     // 直接受理（需要受理与指派权限）
@@ -363,8 +475,8 @@ module.exports = function (route, ApiError) {
     if (body.reqId !== undefined) b.reqId = body.reqId || null;
     if (body.taskId !== undefined) b.taskId = body.taskId || null;
     if (body.caseId !== undefined) b.caseId = body.caseId || null;
-    if (body.moduleId !== undefined) b.moduleId = body.moduleId || null;
-    if (Array.isArray(body.tags)) b.tags = body.tags;
+    if (body.moduleId !== undefined) b.moduleId = cleanModuleId(p, body.moduleId);
+    if (Array.isArray(body.tagIds) || Array.isArray(body.tags)) b.tagIds = cleanTagIds(p, Array.isArray(body.tagIds) ? body.tagIds : body.tags);
     if (Array.isArray(body.attachments) && body.attachments.length) {
       const add = saveAttachments(ctx, b.id, body.attachments);
       b.attachments = (b.attachments || []).concat(add);
@@ -387,6 +499,12 @@ module.exports = function (route, ApiError) {
     ctx.ok({ ok: true });
   }, { perm: 'bug.delete' });
 
+  /* 附件：浏览器可预览的类型（图片 / PDF / 纯文本）按 inline 返回便于预览；?download=1 强制下载 */
+  const ATT_MIME = {
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.bmp': 'image/bmp', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+    '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+    '.md': 'text/plain; charset=utf-8', '.json': 'application/json; charset=utf-8', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.wav': 'audio/wav'
+  };
   route('GET', '/api/bugs/:id/attachments/:aid', function (ctx) {
     const p = ctx.project();
     const b = byId(p.bugs, ctx.params.id);
@@ -395,7 +513,15 @@ module.exports = function (route, ApiError) {
     if (!a) ctx.fail('附件不存在', 404);
     const file = path.join(store.getAttachDir(), b.id, a.file);
     if (!fs.existsSync(file)) ctx.fail('附件文件已不存在', 404);
-    ctx.file(fs.readFileSync(file), a.name, 'application/octet-stream');
+    const ext = path.extname(a.name || a.file || '').toLowerCase();
+    const mime = ATT_MIME[ext] || 'application/octet-stream';
+    const inline = !!ATT_MIME[ext] && ctx.query.download !== '1';
+    ctx.res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Disposition': (inline ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(a.name || a.file),
+      'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store'
+    });
+    ctx.res.end(fs.readFileSync(file));
   }, { perm: 'bug.view' });
 
   /* 缺陷状态流转 */
@@ -504,36 +630,55 @@ module.exports = function (route, ApiError) {
     ctx.ok({ bug: enrichBug(ctx, p, b) });
   }, { perm: 'bug.view' });
 
-  /* 批量操作 */
+  /* 批量操作：受理并指派 / 指派（已受理未关闭的缺陷改负责人）/ 关闭；dryRun 仅统计影响条数用于二次确认 */
   route('POST', '/api/bugs/batch', function (ctx) {
     const p = ctx.project();
     const ids = Array.isArray(ctx.body.ids) ? ctx.body.ids : [];
     const action = ctx.body.action;
+    const dry = !!ctx.body.dryRun;
     if (!ids.length) ctx.fail('请先选择缺陷');
+    if (['accept', 'assign', 'close'].indexOf(action) < 0) ctx.fail('不支持的操作');
     const now = U.nowIso();
     let n = 0, skipped = 0;
     ids.forEach(function (id) {
       const b = byId(p.bugs, id);
-      if (!b) return;
+      if (!b) { skipped++; return; }
       if (action === 'accept') {
         if (!ctx.can('bug.assign') || b.status !== '待分诊' || !ctx.body.assigneeId) { skipped++; return; }
         const au = ctx.findUser(ctx.body.assigneeId);
         if (!au || au.status !== 'active') { skipped++; return; }
-        b.history.push({ at: now, by: ctx.user.name, from: '待分诊', to: '待处理', op: '批量受理并指派', note: '指派给 ' + au.name, resolution: '' });
-        b.status = '待处理'; b.assigneeId = au.id; b.updatedAt = now; n++;
+        n++;
+        if (dry) return;
+        b.history.push({ at: now, by: ctx.user.name, from: '待分诊', to: '待处理', op: '批量受理并指派', note: '指派给 ' + au.name + (U.isDateStr(ctx.body.dueDate) ? '，应完成日期 ' + ctx.body.dueDate : ''), resolution: '' });
+        b.status = '待处理'; b.assigneeId = au.id; b.updatedAt = now;
+        if (U.isDateStr(ctx.body.dueDate)) b.dueDate = ctx.body.dueDate;
+        store.notify(au.id, '缺陷 ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
+      } else if (action === 'assign') {
+        if (!ctx.can('bug.assign') || ['待处理', '修复中', '待验证'].indexOf(b.status) < 0 || !ctx.body.assigneeId) { skipped++; return; }
+        const au = ctx.findUser(ctx.body.assigneeId);
+        if (!au || au.status !== 'active') { skipped++; return; }
+        if (b.assigneeId === au.id) { skipped++; return; }
+        n++;
+        if (dry) return;
+        b.history.push({ at: now, by: ctx.user.name, from: b.status, to: b.status, op: '批量指派', note: '指派给 ' + au.name, resolution: '' });
+        b.assigneeId = au.id; b.updatedAt = now;
         store.notify(au.id, '缺陷 ' + b.code + ' 已指派给你：' + b.title, 'bug', '#/bugs?id=' + b.id);
       } else if (action === 'close') {
         if (!ctx.can('bug.verify') || ['待分诊', '待处理', '待验证'].indexOf(b.status) < 0) { skipped++; return; }
         const res = ctx.body.resolution || '';
         const allowed = b.status === '待分诊' ? ['重复', '不采纳', '无法重现'] : ['已修复', '已解决', '重复', '不采纳', '无法重现', '设计如此'];
         if (allowed.indexOf(res) < 0 || !ctx.body.note) { skipped++; return; }
+        n++;
+        if (dry) return;
         b.history.push({ at: now, by: ctx.user.name, from: b.status, to: '已关闭', op: '批量关闭', note: ctx.body.note, resolution: res });
-        b.status = '已关闭'; b.resolution = res; b.closedAt = now; b.closeNote = ctx.body.note; b.updatedAt = now; n++;
+        b.status = '已关闭'; b.resolution = res; b.closedAt = now; b.closeNote = ctx.body.note; b.updatedAt = now;
       }
     });
-    if (!n) ctx.fail('没有符合条件的缺陷（需权限与状态都允许）');
-    ctx.saveProject(p);
-    ctx.audit('data', '批量操作缺陷', action + '：成功 ' + n + ' 条，跳过 ' + skipped + ' 条');
+    if (!dry) {
+      if (!n) ctx.fail('没有符合条件的缺陷（需权限与状态都允许）');
+      ctx.saveProject(p);
+      ctx.audit('data', '批量操作缺陷', action + '：成功 ' + n + ' 条，跳过 ' + skipped + ' 条');
+    }
     ctx.ok({ affected: n, skipped: skipped });
   });
 
@@ -543,6 +688,7 @@ module.exports = function (route, ApiError) {
     const q = ctx.query;
     let list = p.cases.slice();
     if (q.moduleId) list = list.filter(function (c) { return c.moduleId === q.moduleId; });
+    if (q.tagId) list = list.filter(function (c) { return caseTagIds(c).indexOf(q.tagId) >= 0; });
     if (q.result) list = list.filter(function (c) { return (c.lastResult || '未执行') === q.result; });
     if (q.kw) { const kw = String(q.kw).toLowerCase(); list = list.filter(function (c) { return (c.code + c.title).toLowerCase().indexOf(kw) >= 0; }); }
     const executed = list.filter(function (c) { return c.lastResult && c.lastResult !== '未执行'; });
@@ -556,11 +702,13 @@ module.exports = function (route, ApiError) {
   }, { perm: 'test.view' });
 
   function cleanCase(ctx, body, old) {
+    const p = ctx.project();
     const c = old || { id: U.uid('tc'), createdAt: U.nowIso(), createdBy: ctx.user.id, lastResult: '未执行' };
     const title = U.trimStr(body.title !== undefined ? body.title : c.title, 120);
     if (!title) ctx.fail('请填写用例标题');
     c.title = title;
-    c.moduleId = body.moduleId !== undefined ? (body.moduleId || null) : (c.moduleId || null);
+    c.moduleId = body.moduleId !== undefined ? cleanModuleId(p, body.moduleId) : (c.moduleId || null);
+    c.tagIds = body.tagIds !== undefined ? cleanTagIds(p, body.tagIds) : (c.tagIds || []);
     c.precondition = body.precondition !== undefined ? U.trimStr(body.precondition, 1000) : (c.precondition || '');
     if (Array.isArray(body.steps)) {
       c.steps = body.steps.map(function (s) { return { op: U.trimStr(s.op, 500), exp: U.trimStr(s.exp, 500) }; }).filter(function (s) { return s.op || s.exp; });
@@ -579,6 +727,82 @@ module.exports = function (route, ApiError) {
     ctx.saveProject(p);
     ctx.audit('data', '新建用例', c.code + ' ' + c.title);
     ctx.ok({ case: c });
+  }, { perm: 'test.manage' });
+
+  /* 用例 CSV 导入：先校验预览，再确认导入。
+     列：标题*, 所属模块, 优先级(P0-P3), 前置条件, 操作步骤, 预期结果；标题留空的行视为上一条用例的下一步骤。 */
+  function parseCaseImport(ctx, csv) {
+    const p = ctx.project();
+    const rows = U.parseCsv(csv);
+    const list = [];
+    let cur = null, headerSkipped = false;
+    rows.forEach(function (cols, idx) {
+      const line = idx + 1;
+      if (!headerSkipped && /标题|title/i.test(String(cols[0] || '')) && /操作|步骤|step|预期/i.test(String(cols[4] || '') + String(cols[5] || ''))) { headerSkipped = true; return; }
+      const title = U.trimStr(cols[0], 200), modName = U.trimStr(cols[1], 30), prio = U.trimStr(cols[2], 4), pre = String(cols[3] || '').trim(), op = U.trimStr(cols[4], 500), exp = U.trimStr(cols[5], 500);
+      if (title) {
+        cur = { line: line, title: title, moduleName: modName, priority: ['P0', 'P1', 'P2', 'P3'].indexOf(prio) >= 0 ? prio : 'P2', precondition: pre.slice(0, 1000), steps: [], reason: '' };
+        if (op || exp) cur.steps.push({ op: op, exp: exp });
+        list.push(cur);
+      } else if (cur) {
+        if (op || exp) cur.steps.push({ op: op, exp: exp });
+      } else {
+        list.push({ line: line, title: '', moduleName: modName, priority: 'P2', precondition: '', steps: [], reason: '缺少标题（且不是任何用例的后续步骤）' });
+      }
+    });
+    list.forEach(function (it) {
+      if (it.reason) return;
+      if (!it.title) it.reason = '缺少标题';
+      else if (it.title.length > 120) it.reason = '标题超过 120 字';
+      const mod = it.moduleName ? (p.modules || []).filter(function (m) { return m.name === it.moduleName; })[0] : null;
+      it.moduleId = mod ? mod.id : null;
+      it.moduleNew = !!it.moduleName && !mod;
+      it.stepCount = it.steps.length;
+      it.ok = !it.reason;
+    });
+    return list;
+  }
+  route('POST', '/api/cases/import/preview', function (ctx) {
+    const list = parseCaseImport(ctx, ctx.body.csv);
+    ctx.ok({
+      items: list, addCount: list.filter(function (x) { return x.ok; }).length, skipCount: list.filter(function (x) { return !x.ok; }).length,
+      newModules: list.filter(function (x) { return x.moduleNew; }).map(function (x) { return x.moduleName; }).filter(function (v, i, a) { return a.indexOf(v) === i; }),
+      canCreateModule: ctx.can('tag.manage')
+    });
+  }, { perm: 'test.manage' });
+
+  route('POST', '/api/cases/import/commit', function (ctx) {
+    const p = ctx.project();
+    const items = Array.isArray(ctx.body.items) ? ctx.body.items : [];
+    let created = 0;
+    const skipped = [];
+    items.forEach(function (it) {
+      const title = U.trimStr(it && it.title, 120);
+      if (!it || it.ok === false || !title) { skipped.push({ line: it && it.line, title: title || '', reason: (it && it.reason) || '校验未通过' }); return; }
+      let moduleId = null;
+      if (it.moduleName) {
+        let mod = (p.modules || []).filter(function (m) { return m.name === it.moduleName; })[0];
+        if (!mod && ctx.can('tag.manage')) {
+          mod = { id: U.uid('md'), name: U.trimStr(it.moduleName, 30) };
+          p.modules.push(mod);
+          ctx.audit('data', '新建模块', mod.name);
+        }
+        moduleId = mod ? mod.id : null;
+      }
+      const steps = (Array.isArray(it.steps) ? it.steps : []).map(function (s) { return { op: U.trimStr(s && s.op, 500), exp: U.trimStr(s && s.exp, 500) }; }).filter(function (s) { return s.op || s.exp; });
+      const c = {
+        id: U.uid('tc'), code: store.nextCode('TC', 4), title: title, moduleId: moduleId, tagIds: [],
+        precondition: U.trimStr(it.precondition, 1000), steps: steps,
+        priority: ['P0', 'P1', 'P2', 'P3'].indexOf(it.priority) >= 0 ? it.priority : 'P2',
+        reqId: null, status: '启用', lastResult: '未执行', createdAt: U.nowIso(), createdBy: ctx.user.id, updatedAt: U.nowIso()
+      };
+      p.cases.push(c); created++;
+    });
+    if (created) {
+      ctx.saveProject(p);
+      ctx.audit('data', '导入用例', '新增 ' + created + ' 条，跳过 ' + skipped.length + ' 条');
+    }
+    ctx.ok({ created: created, skipped: skipped });
   }, { perm: 'test.manage' });
 
   route('PUT', '/api/cases/:id', function (ctx) {
@@ -766,21 +990,62 @@ module.exports = function (route, ApiError) {
   }, { perm: 'iter.manage' });
 
   /* ================= 标签与模块 ================= */
+  function kindOf(k) { return k === 'tags' ? 'tags' : (k === 'modules' ? 'modules' : null); }
+  function kindLabel(kind) { return kind === 'tags' ? '标签' : '模块'; }
   route('GET', '/api/taxonomy', function (ctx) {
     const p = ctx.project();
     ctx.ok({ tags: p.tags, modules: p.modules });
   });
   route('POST', '/api/taxonomy/:kind', function (ctx) {
     const p = ctx.project();
-    const kind = ctx.params.kind === 'tags' ? 'tags' : 'modules';
+    const kind = kindOf(ctx.params.kind);
+    if (!kind) ctx.fail('参数有误');
     const name = U.trimStr(ctx.body.name, 30);
     if (!name) ctx.fail('请填写名称');
     if (p[kind].some(function (x) { return x.name === name; })) ctx.fail('名称已存在');
     const item = { id: U.uid(kind === 'tags' ? 'tg' : 'md'), name: name };
     p[kind].push(item);
     ctx.saveProject(p);
-    ctx.audit('data', '新建' + (kind === 'tags' ? '标签' : '模块'), name);
-    ctx.ok({ item: item });
+    ctx.audit('data', '新建' + kindLabel(kind), name);
+    ctx.ok({ item: item, tags: p.tags, modules: p.modules });
+  }, { perm: 'tag.manage' });
+  route('PUT', '/api/taxonomy/:kind/:id', function (ctx) {
+    const p = ctx.project();
+    const kind = kindOf(ctx.params.kind);
+    if (!kind) ctx.fail('参数有误');
+    const item = byId(p[kind], ctx.params.id);
+    if (!item) ctx.fail(kindLabel(kind) + '不存在', 404);
+    const name = U.trimStr(ctx.body.name, 30);
+    if (!name) ctx.fail('请填写名称');
+    if (p[kind].some(function (x) { return x.id !== item.id && x.name === name; })) ctx.fail('名称已存在');
+    const old = item.name;
+    item.name = name;
+    // 同步冗余在缺陷旧字段上的标签名（若存在）
+    if (kind === 'tags') p.bugs.forEach(function (b) { if (Array.isArray(b.tags)) b.tags = b.tags.map(function (t) { return t === old ? name : t; }); });
+    ctx.saveProject(p);
+    ctx.audit('data', '重命名' + kindLabel(kind), old + ' → ' + name);
+    ctx.ok({ item: item, tags: p.tags, modules: p.modules });
+  }, { perm: 'tag.manage' });
+  route('DELETE', '/api/taxonomy/:kind/:id', function (ctx) {
+    const p = ctx.project();
+    const kind = kindOf(ctx.params.kind);
+    if (!kind) ctx.fail('参数有误');
+    const item = byId(p[kind], ctx.params.id);
+    if (!item) ctx.fail(kindLabel(kind) + '不存在', 404);
+    let affected = 0;
+    if (kind === 'tags') {
+      p.requirements.forEach(function (r) { if ((r.tagIds || []).indexOf(item.id) >= 0) { r.tagIds = r.tagIds.filter(function (x) { return x !== item.id; }); affected++; } });
+      p.bugs.forEach(function (b) { const ids = bugTagIds(b); if (ids.indexOf(item.id) >= 0) { b.tagIds = ids.filter(function (x) { return x !== item.id; }); affected++; } });
+      p.cases.forEach(function (c) { if ((c.tagIds || []).indexOf(item.id) >= 0) { c.tagIds = c.tagIds.filter(function (x) { return x !== item.id; }); affected++; } });
+    } else {
+      p.requirements.forEach(function (r) { if (r.moduleId === item.id) { r.moduleId = null; affected++; } });
+      p.bugs.forEach(function (b) { if (b.moduleId === item.id) { b.moduleId = null; affected++; } });
+      p.cases.forEach(function (c) { if (c.moduleId === item.id) { c.moduleId = null; affected++; } });
+    }
+    p[kind] = p[kind].filter(function (x) { return x.id !== item.id; });
+    ctx.saveProject(p);
+    ctx.audit('data', '删除' + kindLabel(kind), item.name + '（解除 ' + affected + ' 个对象的关联）');
+    ctx.ok({ ok: true, affected: affected, tags: p.tags, modules: p.modules });
   }, { perm: 'tag.manage' });
 
   /* ================= 成员视角 ================= */
@@ -837,21 +1102,37 @@ module.exports = function (route, ApiError) {
     const kind = ctx.params.kind;
     let rows = [];
     if (kind === 'requirements') {
-      rows.push(['编号', '标题', '状态', '优先级', '负责人', '迭代', '目标版本', '创建时间']);
+      rows.push(['编号', '标题', '状态', '优先级', '负责人', '所属迭代', '目标版本', '所属模块', '标签', '创建时间']);
       filterReqs(ctx, p, ctx.query).forEach(function (r) {
-        rows.push([r.code, r.title, r.status, r.priority, userName(ctx, r.ownerId), (byId(p.iterations, r.iterationId) || {}).name || '', (byId(p.versions, r.versionId) || {}).name || '', r.createdAt]);
+        rows.push([r.code, r.title, r.status, r.priority, userName(ctx, r.ownerId), (byId(p.iterations, r.iterationId) || {}).name || '', (byId(p.versions, r.versionId) || {}).name || '',
+          (byId(p.modules, r.moduleId) || {}).name || '', taxNames(p, 'tags', r.tagIds || []), r.createdAt]);
       });
     } else if (kind === 'bugs') {
-      rows.push(['编号', '标题', '严重程度', '状态', '指派给', '应完成日期', '关联需求', '解决结果', '创建时间', '关闭时间']);
+      rows.push(['编号', '标题', '严重程度', '状态', '指派给', '应完成日期', '关联需求', '所属模块', '标签', '解决结果', '创建时间', '关闭时间']);
       filterBugs(p, ctx.query).forEach(function (b) {
         const req = b.reqId ? byId(p.requirements, b.reqId) : null;
-        rows.push([b.code, b.title, b.severity, b.status, userName(ctx, b.assigneeId), b.dueDate || '', req ? req.code : '', b.resolution || '', b.createdAt, b.closedAt || '']);
+        rows.push([b.code, b.title, b.severity, b.status, userName(ctx, b.assigneeId), b.dueDate || '', req ? req.code : '',
+          (byId(p.modules, b.moduleId) || {}).name || '', taxNames(p, 'tags', bugTagIds(b)), b.resolution || '', b.createdAt, b.closedAt || '']);
       });
     } else if (kind === 'cases') {
-      rows.push(['编号', '标题', '优先级', '所属模块', '状态', '最近结果', '关联需求']);
+      rows.push(['编号', '标题', '优先级', '所属模块', '标签', '状态', '最近结果', '关联需求', '步骤数']);
       p.cases.forEach(function (c) {
         const req = c.reqId ? byId(p.requirements, c.reqId) : null;
-        rows.push([c.code, c.title, c.priority, (byId(p.modules, c.moduleId) || {}).name || '', c.status, c.lastResult || '未执行', req ? req.code : '']);
+        rows.push([c.code, c.title, c.priority, (byId(p.modules, c.moduleId) || {}).name || '', taxNames(p, 'tags', caseTagIds(c)), c.status, c.lastResult || '未执行', req ? req.code : '', (c.steps || []).length]);
+      });
+    } else if (kind === 'tasks') {
+      rows.push(['任务名称', '负责人', '开始日期', '结束日期', '完成度(%)', '里程碑', '前置任务', '关联需求', '未关闭缺陷数', '备注']);
+      let tasks = p.tasks.slice();
+      if (ctx.query.critical === '1') { const crit = criticalSet(p.tasks); tasks = tasks.filter(function (t) { return crit[t.id]; }); }
+      if (ctx.query.ownerId) tasks = tasks.filter(function (t) { return (t.ownerId || '') === ctx.query.ownerId; });
+      if (ctx.query.reqId) tasks = tasks.filter(function (t) { return (t.reqId || '') === ctx.query.reqId; });
+      if (ctx.query.kw) { const kw = String(ctx.query.kw).toLowerCase(); tasks = tasks.filter(function (t) { return (t.title + (t.note || '')).toLowerCase().indexOf(kw) >= 0; }); }
+      tasks.sort(function (a, b) { return a.start < b.start ? -1 : (a.start > b.start ? 1 : 0); });
+      tasks.forEach(function (t) {
+        const req = t.reqId ? byId(p.requirements, t.reqId) : null;
+        const openBugs = p.bugs.filter(function (b) { return b.taskId === t.id && openBug(b); }).length;
+        const deps = (t.depIds || []).map(function (d) { const x = byId(p.tasks, d); return x ? x.title : ''; }).filter(Boolean).join('、');
+        rows.push([t.title, userName(ctx, t.ownerId), t.start, t.end, t.progress || 0, t.milestone ? '是' : '否', deps, req ? req.code + ' ' + req.title : '', openBugs, t.note || '']);
       });
     } else ctx.fail('不支持导出的类型');
     ctx.audit('data', '导出 CSV', kind);

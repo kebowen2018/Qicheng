@@ -239,4 +239,22 @@ input.err,select.err,textarea.err{border-color:var(--red);background:#FFFBFB}
 .progbar i{display:block;height:100%;background:var(--pri2)}
 /* 骨架 / 加载 */
 .loading{padding:26px;text-align:center;color:var(--muted);font-size:12.5px}
+/* 批量操作条 / 勾选列 */
+.bbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:6px 10px;background:var(--pri-l2);border:1px solid var(--pri-l);border-radius:6px;font-size:12.5px;color:#2C446E}
+.bbar .btn{height:28px;font-size:12px}
+.tbl th.chk,.tbl td.chk{width:34px;text-align:center;padding-left:6px;padding-right:4px}
+/* 标签与模块选择器 / 维护弹窗 */
+.tax-field{min-width:0}
+.tax-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:26px}
+.tax-field .tax-chip{background:var(--gray-bg);color:var(--muted);cursor:pointer;user-select:none}
+.tax-field .tax-chip.on{background:var(--pri-l);color:var(--pri);font-weight:600}
+.tax-new{display:flex;align-items:center;gap:4px;margin-top:6px}
+.tax-new input{height:26px;font-size:12px;width:150px}
+.tax-mng-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px dashed var(--line)}
+.tax-mng-row .nm{flex:1;height:28px}
+.tax-mng-add{display:flex;align-items:center;gap:8px;padding:8px 0 2px}
+.tax-mng-add input{flex:1;height:28px}
+/* 执行模式：实际结果必填高亮 */
+.need-actual textarea{border-color:var(--red);box-shadow:0 0 0 2px var(--red-bg)}
+.need-actual label{color:var(--red)}
 @media (max-width:1100px){.statrow,.cards5{grid-template-columns:repeat(2,1fr)}.kb{grid-template-columns:repeat(2,1fr)}.login-left{display:none}}

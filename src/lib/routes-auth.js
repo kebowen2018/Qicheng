@@ -5,6 +5,7 @@ const path = require('path');
 const U = require('./util');
 const store = require('./store');
 const auth = require('./auth');
+const zipLib = require('./zip');
 
 module.exports = function (route, ApiError) {
   function safeUser(u) {
@@ -349,20 +350,35 @@ module.exports = function (route, ApiError) {
   }, { perm: 'set.roles' });
 
   /* ---------------- 操作日志 ---------------- */
-  route('GET', '/api/audit', function (ctx) {
+  function filterAudit(ctx) {
     const q = ctx.query;
-    const page = Math.max(1, Number(q.page) || 1);
-    const size = Math.min(100, Math.max(1, Number(q.size) || 20));
     let list = ctx.db.audit.slice();
     if (q.type) list = list.filter(function (l) { return l.type === q.type; });
     if (q.from) list = list.filter(function (l) { return l.at.slice(0, 10) >= q.from; });
     if (q.to) list = list.filter(function (l) { return l.at.slice(0, 10) <= q.to; });
     if (q.kw) { const kw = String(q.kw).toLowerCase(); list = list.filter(function (l) { return (l.action + l.detail + l.actorName).toLowerCase().indexOf(kw) >= 0; }); }
+    return list;
+  }
+  route('GET', '/api/audit', function (ctx) {
+    const q = ctx.query;
+    const page = Math.max(1, Number(q.page) || 1);
+    const size = Math.min(100, Math.max(1, Number(q.size) || 20));
+    const list = filterAudit(ctx);
     const total = list.length;
     ctx.ok({ total: total, page: page, size: size, items: list.slice((page - 1) * size, page * size) });
   }, { perm: 'set.audit' });
 
-  /* ---------------- 备份 ---------------- */
+  route('GET', '/api/audit/export', function (ctx) {
+    const typeLabel = { auth: '登录', perm: '权限变更', data: '数据变更', setting: '设置' };
+    const rows = [['时间', '操作人', '类型', '操作', '详情', 'IP']];
+    filterAudit(ctx).forEach(function (l) {
+      rows.push([l.at, l.actorName || '系统', typeLabel[l.type] || l.type || '', l.action || '', l.detail || '', l.ip || '']);
+    });
+    ctx.audit('setting', '导出操作日志', rows.length - 1 + ' 条');
+    ctx.file(Buffer.from(U.toCsv(rows), 'utf8'), 'qicheng-audit-' + U.today() + '.csv', 'text/csv; charset=utf-8');
+  }, { perm: 'set.audit' });
+
+  /* ---------------- 备份（ZIP：bundle.json + attachments/）；兼容旧版 JSON 备份的下载与恢复 ---------------- */
   function backupFiles() {
     const files = [];
     const dir = store.getProjDir();
@@ -376,6 +392,35 @@ module.exports = function (route, ApiError) {
     db.sessions = [];
     return { app: 'qicheng', schema: 1, createdAt: U.nowIso(), db: db, projects: projects };
   }
+  /* 递归列出附件目录下的文件（rel 以 attachments/ 开头，统一用 / 分隔） */
+  function walkAttachments(dir, prefix, out) {
+    if (!fs.existsSync(dir)) return out;
+    fs.readdirSync(dir).forEach(function (name) {
+      const full = path.join(dir, name);
+      const rel = prefix + '/' + name;
+      const st = fs.statSync(full);
+      if (st.isDirectory()) walkAttachments(full, rel, out);
+      else if (st.isFile()) out.push({ rel: rel, full: full, size: st.size });
+    });
+    return out;
+  }
+  function makeZipBuffer(bundle) {
+    const entries = [{ name: 'bundle.json', data: Buffer.from(JSON.stringify(bundle), 'utf8') }];
+    walkAttachments(store.getAttachDir(), 'attachments', []).forEach(function (a) {
+      entries.push({ name: a.rel, data: fs.readFileSync(a.full) });
+    });
+    return zipLib.buildZip(entries);
+  }
+  function clearDirChildren(dir) {
+    if (!fs.existsSync(dir)) return;
+    fs.readdirSync(dir).forEach(function (name) {
+      const full = path.join(dir, name);
+      let st;
+      try { st = fs.lstatSync(full); } catch (e) { return; }
+      if (st.isDirectory()) { clearDirChildren(full); fs.rmdirSync(full); }
+      else fs.unlinkSync(full);
+    });
+  }
   route('GET', '/api/backups', function (ctx) {
     ctx.ok({ backups: ctx.db.backups.slice(), dir: 'data/backups' });
   }, { perm: 'set.backup' });
@@ -385,15 +430,17 @@ module.exports = function (route, ApiError) {
     const d = new Date();
     const stamp = d.getFullYear() + U.pad(d.getMonth() + 1, 2) + U.pad(d.getDate(), 2) + '-' + U.pad(d.getHours(), 2) + U.pad(d.getMinutes(), 2) + U.pad(d.getSeconds(), 2);
     const id = 'bk_' + stamp;
-    const fileName = 'qicheng-backup-' + stamp + '.json';
+    const fileName = 'qicheng-backup-' + stamp + '.zip';
     const file = path.join(store.getBackupDir(), fileName);
     U.ensureDir(store.getBackupDir());
-    fs.writeFileSync(file, JSON.stringify(bundle), 'utf8');
-    const rec = { id: id, file: fileName, size: fs.statSync(file).size, at: U.nowIso(), by: ctx.user.name, note: U.trimStr(ctx.body.note, 100) };
+    const zipBuf = makeZipBuffer(bundle);
+    fs.writeFileSync(file, zipBuf);
+    const attCount = walkAttachments(store.getAttachDir(), 'attachments', []).length;
+    const rec = { id: id, file: fileName, size: fs.statSync(file).size, at: U.nowIso(), by: ctx.user.name, note: U.trimStr(ctx.body.note, 100), attachments: attCount };
     ctx.db.backups.unshift(rec);
     if (ctx.db.backups.length > 50) ctx.db.backups.length = 50;
     store.saveDb();
-    ctx.audit('setting', '创建数据备份', fileName);
+    ctx.audit('setting', '创建数据备份', fileName + '（含附件 ' + attCount + ' 个）');
     ctx.ok({ backup: rec });
   }, { perm: 'set.backup' });
 
@@ -403,7 +450,8 @@ module.exports = function (route, ApiError) {
     const file = path.join(store.getBackupDir(), rec.file);
     if (!fs.existsSync(file)) ctx.fail('备份文件已不存在', 404);
     ctx.audit('setting', '下载数据备份', rec.file);
-    ctx.file(fs.readFileSync(file), rec.file, 'application/json');
+    const isZip = /\.zip$/i.test(rec.file);
+    ctx.file(fs.readFileSync(file), rec.file, isZip ? 'application/zip' : 'application/json');
   }, { perm: 'set.backup' });
 
   route('POST', '/api/backups/:id/restore', function (ctx) {
@@ -412,8 +460,17 @@ module.exports = function (route, ApiError) {
     if (!rec) ctx.fail('备份不存在', 404);
     const file = path.join(store.getBackupDir(), rec.file);
     if (!fs.existsSync(file)) ctx.fail('备份文件已不存在', 404);
-    let bundle;
-    try { bundle = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { ctx.fail('备份文件损坏，已中止，数据未改动'); }
+    let bundle = null, attEntries = [];
+    if (/\.zip$/i.test(rec.file)) {
+      let entries;
+      try { entries = zipLib.readZip(fs.readFileSync(file)); } catch (e) { ctx.fail('备份文件损坏，已中止，数据未改动'); }
+      const bEntry = entries.filter(function (e) { return e.name === 'bundle.json'; })[0];
+      if (!bEntry) ctx.fail('备份文件格式不正确，已中止，数据未改动');
+      try { bundle = JSON.parse(bEntry.data.toString('utf8')); } catch (e2) { ctx.fail('备份文件损坏，已中止，数据未改动'); }
+      attEntries = entries.filter(function (e) { return e.name.indexOf('attachments/') === 0 && e.name.length > 12; });
+    } else {
+      try { bundle = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { ctx.fail('备份文件损坏，已中止，数据未改动'); }
+    }
     if (!bundle || bundle.app !== 'qicheng' || !bundle.db || !bundle.projects) ctx.fail('备份文件格式不正确，已中止，数据未改动');
     // 写回当前库并保留当前会话用户不失效：直接覆盖
     const db = ctx.db;
@@ -427,13 +484,27 @@ module.exports = function (route, ApiError) {
       store.saveProject(bundle.projects[pid]);
     });
     store.flushAllProjectCache();
-    ctx.audit('setting', '恢复数据备份', rec.file + '，恢复点 ' + rec.at);
-    ctx.ok({ ok: true, restoredAt: rec.at });
+    // ZIP 备份：连同附件一并恢复（先清空现有附件再写入备份中的附件）
+    if (/\.zip$/i.test(rec.file)) {
+      const attachRoot = store.getAttachDir();
+      U.ensureDir(attachRoot);
+      clearDirChildren(attachRoot);
+      attEntries.forEach(function (e) {
+        const rel = e.name.slice('attachments/'.length);
+        if (!rel || rel.indexOf('..') >= 0 || rel.indexOf('\\') >= 0) return;
+        const target = path.normalize(path.join(attachRoot, rel));
+        if (target.indexOf(path.normalize(attachRoot)) !== 0) return;
+        U.ensureDir(path.dirname(target));
+        fs.writeFileSync(target, e.data);
+      });
+    }
+    ctx.audit('setting', '恢复数据备份', rec.file + '，恢复点 ' + rec.at + (attEntries.length ? '（含附件 ' + attEntries.length + ' 个）' : ''));
+    ctx.ok({ ok: true, restoredAt: rec.at, attachments: attEntries.length });
   }, { perm: 'set.backup' });
 
   route('GET', '/api/export/all', function (ctx) {
-    ctx.audit('setting', '导出全部数据', '');
-    ctx.file(Buffer.from(JSON.stringify(makeBundle(), null, 2), 'utf8'), 'qicheng-all-data-' + U.today() + '.json', 'application/json');
+    ctx.audit('setting', '导出全部数据', 'ZIP（含附件）');
+    ctx.file(makeZipBuffer(makeBundle()), 'qicheng-all-data-' + U.today() + '.zip', 'application/zip');
   }, { perm: 'set.backup' });
 
   /* ---------------- 基本元信息 ---------------- */

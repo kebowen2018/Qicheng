@@ -15,7 +15,10 @@
   ViewGantt.render = function (el, q) {
     var canEdit = App.can('project.edit');
     el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">项目甘特</h1><span class="sub" id="gt-sub">加载中…</span></div>' +
-      '<div class="row">' + (canEdit ? '<button class="btn btn-pri" id="gt-new">＋ 新建任务</button>' : '') + '</div></div>' +
+      '<div class="row">' +
+      (App.can('export.data') ? '<button class="btn" id="gt-export">导出 CSV</button><button class="btn" id="gt-export-img">导出图片</button>' : '') +
+      (App.can('tag.manage') ? '<button class="btn" id="gt-tax">维护标签与模块</button>' : '') +
+      (canEdit ? '<button class="btn btn-pri" id="gt-new">＋ 新建任务</button>' : '') + '</div></div>' +
       '<div class="filters">' +
       '<label class="row" style="gap:5px;font-size:12.5px"><input type="checkbox" id="gt-crit"> 仅看关键路径</label>' +
       '<span class="right"></span>' +
@@ -45,6 +48,9 @@
     document.getElementById('gt-zoom-out').onclick = function () { ViewGantt.st.zoom = Math.max(0.5, ViewGantt.st.zoom - 0.25); ViewGantt.paint(); };
     document.getElementById('gt-today').onclick = function () { var g = document.getElementById('gantt-scroll'); var td = document.getElementById('g-today-line'); if (g && td) g.scrollLeft = Math.max(0, td.offsetLeft - 300); };
     document.getElementById('gt-new') && (document.getElementById('gt-new').onclick = function () { openTaskModal(null); });
+    var ex = document.getElementById('gt-export'); if (ex) ex.onclick = function () { API.download('/api/export/tasks', { critical: ViewGantt.st.onlyCritical ? '1' : '' }); };
+    var exi = document.getElementById('gt-export-img'); if (exi) exi.onclick = function () { exportGanttImage(); };
+    var taxBtn = document.getElementById('gt-tax'); if (taxBtn) taxBtn.onclick = function () { if (w.Tax) Tax.openManage(); };
     load();
     if (q.task) {
       var t0 = setInterval(function () { if (ViewGantt.st.tasks.length) { clearInterval(t0); var t = ViewGantt.st.tasks.filter(function (x) { return x.id === q.task; })[0]; if (t) openTaskDrawer(t); } }, 200);
@@ -68,6 +74,98 @@
     var set = {}; var cur = total;
     tasks.forEach(function (t) { if (ef(t) === cur) set[t.id] = true; });
     return set;
+  }
+  /* 导出当前甘特视图为 PNG（纯 Canvas 绘制，不引入任何前端依赖） */
+  function exportGanttImage() {
+    var st = ViewGantt.st;
+    if (!st.tasks || !st.tasks.length) { UI.toast('还没有任务，无法导出图片', 'warn'); return; }
+    var today = App.state.meta.today;
+    var crit = criticalSet(st.tasks);
+    var list = st.tasks.slice();
+    if (st.onlyCritical) list = list.filter(function (t) { return crit[t.id]; });
+    var min = today, max = today;
+    st.tasks.forEach(function (t) { if (t.start < min) min = t.start; if (t.end > max) max = t.end; });
+    var start = addDays(min, -2), end = addDays(max, 6);
+    var totalDays = diffDays(start, end) + 1;
+    var dayW = 20, leftW = 330, rowH = 28, headH = 64, titleH = 46;
+    var gridTop = titleH + headH;
+    var W = leftW + totalDays * dayW + 16;
+    var H = gridTop + list.length * rowH + 52;
+    var scale = 2;
+    var cv = document.createElement('canvas');
+    cv.width = W * scale; cv.height = H * scale;
+    var c = cv.getContext('2d');
+    c.scale(scale, scale);
+    c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#2F5597'; c.font = 'bold 16px "Microsoft YaHei", Arial, sans-serif';
+    c.fillText('项目甘特 · 启程', 16, 28);
+    c.fillStyle = '#6B7789'; c.font = '11px "Microsoft YaHei", Arial, sans-serif';
+    c.fillText('导出日期 ' + today + ' · 任务 ' + list.length + ' 项' + (st.onlyCritical ? ' · 仅关键路径' : ''), 140, 28);
+    c.fillStyle = '#EEF3FB'; c.fillRect(0, titleH, W, headH);
+    c.strokeStyle = '#D6DCE5'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(0, titleH + 0.5); c.lineTo(W, titleH + 0.5); c.moveTo(0, gridTop - 0.5); c.lineTo(W, gridTop - 0.5); c.stroke();
+    c.fillStyle = '#2F5597'; c.font = 'bold 12px "Microsoft YaHei", Arial, sans-serif';
+    c.fillText('任务', 10, titleH + 24);
+    c.fillText('负责人', leftW - 118, titleH + 24);
+    c.font = '11px "Microsoft YaHei", Arial, sans-serif';
+    var prevYm = '';
+    for (var i = 0; i < totalDays; i++) {
+      var ds = addDays(start, i);
+      var x = leftW + i * dayW;
+      c.strokeStyle = (ds === today) ? '#C00000' : '#EDF0F5';
+      c.beginPath(); c.moveTo(x + 0.5, titleH + 22); c.lineTo(x + 0.5, gridTop + list.length * rowH); c.stroke();
+      var ym = ds.slice(0, 7);
+      if (ym !== prevYm) {
+        prevYm = ym;
+        c.fillStyle = '#2F5597'; c.fillText(ym, x + 4, titleH + 16);
+        if (i > 0) { c.strokeStyle = '#D6DCE5'; c.beginPath(); c.moveTo(x + 0.5, titleH); c.lineTo(x + 0.5, titleH + 22); c.stroke(); }
+      }
+      c.fillStyle = ds === today ? '#C00000' : '#6B7789';
+      c.fillText(String(+ds.slice(8, 10)), x + 4, titleH + 36);
+    }
+    c.strokeStyle = '#D6DCE5'; c.beginPath(); c.moveTo(W - 0.5, titleH); c.lineTo(W - 0.5, gridTop + list.length * rowH); c.stroke();
+    list.forEach(function (t, idx) {
+      var y = gridTop + idx * rowH;
+      if (idx % 2 === 1) { c.fillStyle = '#FAFBFD'; c.fillRect(0, y, W, rowH); }
+      c.strokeStyle = '#EDF0F5'; c.beginPath(); c.moveTo(0, y + rowH - 0.5); c.lineTo(W, y + rowH - 0.5); c.stroke();
+      c.fillStyle = '#233142'; c.font = '12px "Microsoft YaHei", Arial, sans-serif';
+      var title = String(t.title || '');
+      while (title.length > 1 && c.measureText(title).width > 192) title = title.slice(0, -1);
+      if (title !== t.title) title = title.slice(0, -1) + '…';
+      c.fillText(title, 10, y + 18);
+      c.fillStyle = '#6B7789'; c.font = '11px "Microsoft YaHei", Arial, sans-serif';
+      c.fillText(String(App.userName(t.ownerId) || '—'), leftW - 118, y + 18);
+      c.fillText(t.start.slice(5) + '~' + t.end.slice(5), leftW - 56, y + 18);
+      var bx = leftW + Math.max(0, diffDays(start, t.start)) * dayW;
+      var bw = Math.max(dayW, (diffDays(t.start, t.end) + 1) * dayW) - 2;
+      var color = t.milestone ? '#7030A0' : (t.progress >= 100 ? '#2E7D32' : (t.end < today ? '#C00000' : '#4472C4'));
+      if (t.milestone) {
+        c.fillStyle = color;
+        var cx = bx + bw / 2, cy = y + rowH / 2, r = 6;
+        c.beginPath(); c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy); c.closePath(); c.fill();
+      } else {
+        c.fillStyle = color; c.fillRect(bx, y + 6, bw, rowH - 12);
+        if ((t.progress || 0) > 0 && (t.progress || 0) < 100) {
+          c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(bx, y + 6, bw * (t.progress || 0) / 100, rowH - 12);
+        }
+        if (st.onlyCritical) { c.strokeStyle = '#C00000'; c.lineWidth = 1.5; c.strokeRect(bx - 1, y + 5, bw + 2, rowH - 10); c.lineWidth = 1; }
+        var bc = st.bugs[t.id] || 0;
+        if (bc > 0) { c.fillStyle = '#C00000'; c.font = 'bold 10px Arial'; c.fillText(bc >= 10 ? '9+' : String(bc), bx + bw + 2, y + 17); c.font = '11px "Microsoft YaHei", Arial, sans-serif'; }
+      }
+    });
+    var ly = gridTop + list.length * rowH + 22, lx = 12;
+    c.font = '11px "Microsoft YaHei", Arial, sans-serif';
+    [['#4472C4', '进行中任务'], ['#2E7D32', '已完成'], ['#C00000', '已逾期'], ['#7030A0', '里程碑']].forEach(function (it) {
+      c.fillStyle = it[0]; c.fillRect(lx, ly - 8, 10, 10);
+      c.fillStyle = '#6B7789'; c.fillText(it[1], lx + 14, ly);
+      lx += 14 + c.measureText(it[1]).width + 18;
+    });
+    c.fillStyle = '#C00000'; c.fillText('红字 = 任务未关闭缺陷数（≥10 显示 9+）', lx, ly);
+    var a = document.createElement('a');
+    a.download = '启程-项目甘特-' + today + '.png';
+    a.href = cv.toDataURL('image/png');
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    UI.toast('已导出甘特图片', 'ok');
   }
   ViewGantt.paint = function () {
     var st = ViewGantt.st, body = document.getElementById('gt-body');
@@ -221,46 +319,135 @@
   /* ================= 需求 ================= */
   var ViewReq = {};
   ViewReq.render = function (el, q) {
-    var f = { status: q.status || '', priority: q.priority || '', ownerId: q.ownerId || '', kw: q.kw || '' };
-    var canCreate = App.can('req.create');
+    var f = { status: q.status || '', priority: q.priority || '', ownerId: q.ownerId || '', moduleId: q.moduleId || '', tagId: q.tagId || '', kw: q.kw || '' };
+    var canCreate = App.can('req.create'), canEdit = App.can('req.edit');
+    var selected = {};
     el.innerHTML = '<div class="page-head"><div class="row"><h1 class="h1">需求</h1><span class="sub" id="rq-sub"></span></div><div class="row">' +
       (App.can('export.data') ? '<button class="btn" id="rq-export">导出 CSV</button>' : '') + (canCreate ? '<button class="btn btn-pri" id="rq-new">＋ 新建需求</button>' : '') + '</div></div>' +
       '<div id="rq-body">' + UI.skelRows(6) + '</div>';
     var body = document.getElementById('rq-body');
     function sync() { UI.setHash('requirements', f, true); }
+    function curQ() { return { status: f.status, priority: f.priority, ownerId: f.ownerId, moduleId: f.moduleId, tagId: f.tagId, kw: f.kw }; }
     function load() {
-      API.get('/api/requirements', f).then(function (d) { draw(d); }).catch(function (e) { if (e.code !== 'UNAUTH') body.innerHTML = UI.errorBox(e.message, 'rq-retry'); var b = document.getElementById('rq-retry'); if (b) b.onclick = load; });
+      Promise.all([API.get('/api/requirements', f), Tax.load()]).then(function (res) { draw(res[0]); }).catch(function (e) { if (e.code !== 'UNAUTH') body.innerHTML = UI.errorBox(e.message, 'rq-retry'); var b = document.getElementById('rq-retry'); if (b) b.onclick = load; });
     }
-    function norm() { return { id: '', code: '', title: '', desc: '', acceptance: [], status: '草稿', priority: 'P2', ownerId: null, iterationId: null, versionId: null, taskCount: 0, bugCount: 0, openBugCount: 0, actions: [], history: [] }; }
+    function selIds() { return Object.keys(selected).filter(function (k) { return selected[k]; }); }
+    function resetF() { selected = {}; f = { status: '', priority: '', ownerId: '', moduleId: '', tagId: '', kw: '' }; sync(); }
     function draw(d) {
       document.getElementById('rq-sub').textContent = '共 ' + d.allCount + ' 条，未关闭 ' + d.openCount + ' 条' + (d.total !== d.allCount ? '；当前筛选 ' + d.total + ' 条' : '');
-      var hasFilter = f.status || f.priority || f.ownerId || f.kw;
+      var hasFilter = f.status || f.priority || f.ownerId || f.moduleId || f.tagId || f.kw;
+      var ids = selIds();
       var rows = d.items.map(function (r) {
-        return '<tr class="click" data-id="' + r.id + '"><td class="code">' + esc(r.code) + '</td>' +
+        return '<tr class="click" data-id="' + r.id + '">' +
+          (canEdit ? '<td class="chk"><input type="checkbox" data-ck="' + r.id + '"' + (selected[r.id] ? ' checked' : '') + '></td>' : '') +
+          '<td class="code">' + esc(r.code) + '</td>' +
           '<td><span class="ell" title="' + esc(r.title) + '">' + esc(r.title) + '</span></td>' +
           '<td>' + UI.statusTag(r.status) + '</td><td>' + UI.prioTag(r.priority) + '</td>' +
           '<td>' + esc(App.userName(r.ownerId) || '未指派') + '</td>' +
+          '<td>' + esc(Tax.moduleName(r.moduleId) || '—') + '</td>' +
+          '<td>' + (Tax.tagChips(r.tagIds) || '<span class="sub">—</span>') + '</td>' +
           '<td>' + r.taskCount + '</td>' +
           '<td>' + (r.openBugCount ? '<span class="tag red">' + r.openBugCount + ' 未关闭</span>' : (r.bugCount ? '<span class="sub">' + r.bugCount + ' 已关闭</span>' : '<span class="sub">—</span>')) + '</td>' +
           '<td class="sub">' + UI.fmtShort(r.updatedAt) + '</td></tr>';
       }).join('');
+      var modOpts = (Tax.data.modules || []).map(function (m) { return '<option value="' + esc(m.id) + '"' + (f.moduleId === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
+      var tagOpts = (Tax.data.tags || []).map(function (t) { return '<option value="' + esc(t.id) + '"' + (f.tagId === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('');
       body.innerHTML = '<div class="filters">' +
         '<select id="fq-status"><option value="">全部状态</option>' + (App.state.meta.enums.reqStatus || []).map(function (s) { return '<option value="' + s + '"' + (f.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
         '<select id="fq-prio"><option value="">全部优先级</option>' + (App.state.meta.enums.reqPriority || []).map(function (s) { return '<option value="' + s + '"' + (f.priority === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
         '<select id="fq-owner"><option value="">全部负责人</option>' + users().map(function (u) { return '<option value="' + u.id + '"' + (f.ownerId === u.id ? ' selected' : '') + '>' + esc(u.name) + '</option>'; }).join('') + '</select>' +
-        '<input type="text" id="fq-kw" placeholder="搜索编号 / 标题 / 描述" value="' + esc(f.kw) + '" style="width:200px">' +
+        '<select id="fq-mod"><option value="">全部模块</option>' + modOpts + '</select>' +
+        '<select id="fq-tag"><option value="">全部标签</option>' + tagOpts + '</select>' +
+        '<input type="text" id="fq-kw" placeholder="搜索编号 / 标题 / 描述" value="' + esc(f.kw) + '" style="width:180px">' +
         '<button class="btn btn-sm" id="fq-reset">重置</button></div>' +
+        ((canEdit && ids.length) ? '<div class="bbar" id="rq-bbar"><span>已选 <b>' + ids.length + '</b> 条</span>' +
+          '<button class="btn btn-sm" id="rq-b-status">批量改状态</button>' +
+          '<button class="btn btn-sm" id="rq-b-assign">批量指派</button>' +
+          '<button class="btn btn-sm btn-sec" id="rq-b-clear">取消选择</button></div>' : '') +
         '<div class="card" style="overflow:auto">' + (d.items.length
-          ? '<table class="tbl"><thead><tr><th style="width:86px">编号</th><th>标题</th><th style="width:84px">状态</th><th style="width:70px">优先级</th><th style="width:90px">负责人</th><th style="width:90px">关联任务数</th><th style="width:120px">关联缺陷</th><th style="width:120px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>'
+          ? '<table class="tbl"><thead><tr>' + (canEdit ? '<th class="chk"><input type="checkbox" id="rq-all"' + (d.items.every(function (r) { return selected[r.id]; }) ? ' checked' : '') + '></th>' : '') +
+            '<th style="width:86px">编号</th><th>标题</th><th style="width:84px">状态</th><th style="width:70px">优先级</th><th style="width:90px">负责人</th><th style="width:88px">所属模块</th><th style="width:120px">标签</th><th style="width:84px">关联任务数</th><th style="width:110px">关联缺陷</th><th style="width:112px">更新时间</th></tr></thead><tbody>' + rows + '</tbody></table>'
           : (hasFilter ? UI.empty('没有符合条件的需求', '<button class="btn btn-sm" id="fq-clear">清除筛选</button>') : UI.empty('还没有需求，新建第一条', canCreate ? '<button class="btn btn-pri btn-sm" id="rq-new2">＋ 新建需求</button>' : ''))) + '</div>';
       document.getElementById('fq-status').onchange = function () { f.status = this.value; sync(); };
       document.getElementById('fq-prio').onchange = function () { f.priority = this.value; sync(); };
       document.getElementById('fq-owner').onchange = function () { f.ownerId = this.value; sync(); };
+      document.getElementById('fq-mod').onchange = function () { f.moduleId = this.value; sync(); };
+      document.getElementById('fq-tag').onchange = function () { f.tagId = this.value; sync(); };
       var kw = document.getElementById('fq-kw'); kw.oninput = UI.debounce(function () { f.kw = kw.value.trim(); sync(); }, 350);
-      document.getElementById('fq-reset').onclick = function () { f = { status: '', priority: '', ownerId: '', kw: '' }; sync(); };
-      var cl = document.getElementById('fq-clear'); if (cl) cl.onclick = function () { f = { status: '', priority: '', ownerId: '', kw: '' }; sync(); };
+      document.getElementById('fq-reset').onclick = resetF;
+      var cl = document.getElementById('fq-clear'); if (cl) cl.onclick = resetF;
       var n2 = document.getElementById('rq-new2'); if (n2) n2.onclick = function () { openReqModal(null); };
-      body.querySelectorAll('tr[data-id]').forEach(function (tr) { tr.onclick = function () { openReqDrawer(tr.getAttribute('data-id')); }; });
+      body.querySelectorAll('tr[data-id]').forEach(function (tr) {
+        tr.onclick = function (e) {
+          if (e.target.getAttribute && e.target.getAttribute('data-ck')) return;
+          openReqDrawer(tr.getAttribute('data-id'));
+        };
+      });
+      body.querySelectorAll('[data-ck]').forEach(function (cb) {
+        cb.onclick = function (e) { e.stopPropagation(); var id = cb.getAttribute('data-ck'); if (cb.checked) selected[id] = true; else delete selected[id]; draw(d); };
+      });
+      var all = document.getElementById('rq-all');
+      if (all) all.onchange = function () { if (all.checked) d.items.forEach(function (r) { selected[r.id] = true; }); else selected = {}; draw(d); };
+      var bs = document.getElementById('rq-b-status'); if (bs) bs.onclick = function () { openBatchStatus(d); };
+      var ba = document.getElementById('rq-b-assign'); if (ba) ba.onclick = function () { openBatchAssign(d); };
+      var bc = document.getElementById('rq-b-clear'); if (bc) bc.onclick = function () { selected = {}; draw(d); };
+    }
+    function confirmBatch(payload, preview, desc) {
+      var details = (preview.details || []).map(function (x) { return '<li><span class="code">' + esc(x.code) + '</span> ' + esc(x.reason) + '</li>'; }).join('');
+      return new Promise(function (resolve) {
+        UI.confirm({
+          title: '确认批量操作', width: 520, okText: '确认执行',
+          html: '<div>' + desc + '：<b>将影响 ' + preview.affected + ' 条</b>' + (preview.skipped ? '，跳过 ' + preview.skipped + ' 条' : '') + '。</div>' +
+            (details ? '<div class="sub" style="margin-top:8px">跳过的需求与原因（按当前状态与权限逐条判定）：</div><ul style="margin:4px 0 0 16px;padding:0;font-size:12px;color:#6B7789">' + details + '</ul>' : '') +
+            '<div class="banner" style="margin-top:10px">跳过的需求不会发生任何改动；已确认的需求写入流转历史与操作日志。</div>',
+          onOk: function () {
+            return API.post('/api/requirements/batch', payload).then(function (res) {
+              UI.toast('已处理 ' + res.affected + ' 条' + (res.skipped ? '，跳过 ' + res.skipped + ' 条' : ''), 'ok');
+              selected = {}; resolve(true); load();
+            }, function (e) { UI.toast(e.message, 'err'); return false; });
+          },
+          onCancel: function () { resolve(false); }
+        });
+      });
+    }
+    function openBatchStatus() {
+      var ids = selIds(); if (!ids.length) return;
+      var ops = [{ v: 'submit', t: '提交评审' }, { v: 'confirm', t: '确认' }, { v: 'reject', t: '退回（需填写原因）' }, { v: 'start', t: '开始实现' }, { v: 'online', t: '上线' }, { v: 'close', t: '关闭' }];
+      UI.modal({
+        title: '批量改状态（已选 ' + ids.length + ' 条）', width: 520, okText: '预览影响条数',
+        body: '<div class="banner">按需求状态机逐条判定：当前状态不允许或无权限的需求会被跳过，并在下一步列出原因。</div>' +
+          '<div class="field"><label><i>*</i>目标操作</label><select id="rqb-op">' + ops.map(function (o) { return '<option value="' + o.v + '">' + esc(o.t) + '</option>'; }).join('') + '</select></div>' +
+          '<div class="field"><label>说明 / 退回原因（退回必填）</label><textarea id="rqb-note" rows="2" placeholder="将写入每条需求的流转历史"></textarea></div>',
+        onOk: function (m) {
+          var op = m.querySelector('#rqb-op').value, note = m.querySelector('#rqb-note').value.trim();
+          if (op === 'reject' && !note) { UI.toast('退回请填写原因', 'err'); return false; }
+          var payload = { ids: ids, action: 'status', op: op, note: note };
+          var payloadDry = { ids: ids, action: 'status', op: op, note: note, dryRun: true };
+          return API.post('/api/requirements/batch', payloadDry).then(function (r) {
+            if (!r.affected) { UI.toast('所选需求均不满足该操作，未做任何改动', 'err'); return false; }
+            var label = (ops.filter(function (o) { return o.v === op; })[0] || {}).t || op;
+            return confirmBatch(payload, r, '批量「' + label + '」');
+          }, function (e) { UI.toast(e.message, 'err'); return false; });
+        }
+      });
+    }
+    function openBatchAssign() {
+      var ids = selIds(); if (!ids.length) return;
+      UI.modal({
+        title: '批量指派负责人（已选 ' + ids.length + ' 条）', width: 460, okText: '预览影响条数',
+        body: '<div class="field"><label><i>*</i>指派给</label><select id="rqb-owner">' + userOpts('', '请选择负责人') + '</select></div>' +
+          '<div class="banner">仅可指派自己负责或创建的需求（数据范围）；负责人未变化的需求会被跳过。</div>',
+        onOk: function (m) {
+          var ownerId = m.querySelector('#rqb-owner').value;
+          if (!ownerId) { UI.toast('请选择负责人', 'err'); return false; }
+          var payload = { ids: ids, action: 'assign', ownerId: ownerId };
+          var payloadDry = { ids: ids, action: 'assign', ownerId: ownerId, dryRun: true };
+          return API.post('/api/requirements/batch', payloadDry).then(function (r) {
+            if (!r.affected) { UI.toast('没有可指派的需求（负责人未变化或超出数据范围）', 'err'); return false; }
+            return confirmBatch(payload, r, '批量指派给「' + (App.userName(ownerId) || '') + '」');
+          }, function (e) { UI.toast(e.message, 'err'); return false; });
+        }
+      });
     }
     document.getElementById('rq-export').onclick = function () { API.download('/api/export/requirements', f); };
     document.getElementById('rq-new').onclick = function () { openReqModal(null); };
@@ -278,12 +465,15 @@
             '<div class="grid2"><div class="field"><label>优先级</label><select id="rqm-prio">' + (App.state.meta.enums.reqPriority || []).map(function (p) { return '<option value="' + p + '"' + (r && r.priority === p ? ' selected' : '') + '>' + p + '</option>'; }).join('') + '</select></div>' +
             '<div class="field"><label>负责人</label><select id="rqm-owner">' + userOpts(r ? r.ownerId : '', '未指派') + '</select></div></div>' +
             '<div class="grid2"><div class="field"><label>所属迭代</label><select id="rqm-iter"><option value="">不指定</option>' + its.map(function (i) { return '<option value="' + i.id + '"' + (r && r.iterationId === i.id ? ' selected' : '') + '>' + esc(i.name) + '</option>'; }).join('') + '</select></div>' +
-            '<div class="field"><label>目标版本</label><select id="rqm-ver"><option value="">不指定</option>' + vers.map(function (v) { return '<option value="' + v.id + '"' + (r && r.versionId === v.id ? ' selected' : '') + '>' + esc(v.name) + '</option>'; }).join('') + '</select></div></div>',
+            '<div class="field"><label>目标版本</label><select id="rqm-ver"><option value="">不指定</option>' + vers.map(function (v) { return '<option value="' + v.id + '"' + (r && r.versionId === v.id ? ' selected' : '') + '>' + esc(v.name) + '</option>'; }).join('') + '</select></div></div>' +
+            '<div class="grid2"><div class="field"><label>所属模块</label>' + Tax.moduleField(r ? r.moduleId : null) + '</div>' +
+            '<div class="field"><label>标签</label>' + Tax.tagField(r ? r.tagIds : []) + '</div></div>',
           footer: '<button class="btn" data-x="cancel">取消</button>' + (r ? '' : '<button class="btn" id="rqm-draft">保存草稿</button>') + '<button class="btn btn-pri" data-x="ok">' + (r ? '保存' : '提交评审') + '</button>',
           onOk: function (mask, close) { return submit(mask, r ? r.status : '待评审'); },
           onOpen: function (mask, close) {
             var cancel = mask.querySelector('[data-x="cancel"]'); if (cancel) cancel.onclick = close;
             var dr = mask.querySelector('#rqm-draft'); if (dr) dr.onclick = function () { submit(mask, '草稿'); };
+            Tax.bindModuleField(mask); Tax.bindTagField(mask);
           }
         });
         function submit(mask, status) {
@@ -292,13 +482,14 @@
           var payload = {
             title: title, desc: mask.querySelector('#rqm-desc').value, acceptance: mask.querySelector('#rqm-ac').value.split('\n').map(function (s) { return s.trim(); }).filter(Boolean),
             priority: mask.querySelector('#rqm-prio').value, ownerId: mask.querySelector('#rqm-owner').value || null,
-            iterationId: mask.querySelector('#rqm-iter').value || null, versionId: mask.querySelector('#rqm-ver').value || null
+            iterationId: mask.querySelector('#rqm-iter').value || null, versionId: mask.querySelector('#rqm-ver').value || null,
+            moduleId: Tax.selectedModuleId(mask), tagIds: Tax.selectedTagIds(mask)
           };
           if (!r) payload.status = status;
           var p = r ? API.put('/api/requirements/' + r.id, payload) : API.post('/api/requirements', payload);
           return p.then(function (d) {
             UI.toast(r ? '需求已保存' : ('需求 ' + d.requirement.code + ' 已创建' + (status === '草稿' ? '（草稿）' : '并提交评审')), 'ok');
-            setTimeout(function () { close(); ViewReq.render(document.getElementById('view'), { status: f.status, priority: f.priority, ownerId: f.ownerId, kw: f.kw }); openReqDrawer(d.requirement.id); }, 60);
+            setTimeout(function () { close(); ViewReq.render(document.getElementById('view'), curQ()); openReqDrawer(d.requirement.id); }, 60);
           }, function (e) { UI.toast(e.message, 'err'); return false; });
         }
       });
@@ -310,7 +501,6 @@
         var d = UI.drawer({ header: '<span class="code">' + esc(r.code) + '</span>' + UI.statusTag(r.status) + UI.prioTag(r.priority) });
         d.setBody('<div class="loading">加载中…</div>');
         Promise.all([API.get('/api/requirements', { kw: r.code }), API.get('/api/tasks')]).then(function () {
-          // 使用已加载的 all 中的 r 刷新为最新（详情同构）
           d.setHeader('<span class="code" style="font-family:Consolas,monospace;color:var(--muted)">' + esc(r.code) + '</span>' + UI.statusTag(r.status) + UI.prioTag(r.priority) + '<span class="right"></span>');
           var acc = (r.acceptance || []).map(function (a) {
             return '<li style="display:flex;gap:8px;align-items:flex-start;margin-bottom:4px"><input type="checkbox" data-ac="' + a.id + '"' + (a.done ? ' checked' : '') + ' style="margin-top:3px"' + (App.can('req.edit') ? '' : ' disabled') + '><span>' + esc(a.text) + '</span></li>';
@@ -318,6 +508,8 @@
           var hist = (r.history || []).slice().reverse().map(function (h) { return '<li><b>' + esc(h.by) + '</b> ' + esc(h.op) + (h.from ? '（' + esc(h.from) + ' → ' + esc(h.to) + '）' : '（' + esc(h.to) + '）') + (h.note ? '：' + esc(h.note) : '') + '<span class="at">' + UI.fmt(h.at) + '</span></li>'; }).join('');
           d.setBody('<h3 style="margin:4px 0 10px;font-size:15px;line-height:1.5">' + esc(r.title) + '</h3>' +
             '<div class="card pad" style="background:#F7F9FC;border-color:#E7ECF4;margin-bottom:12px"><div class="kv"><div class="k">负责人</div><div>' + esc(App.userName(r.ownerId) || '未指派') + '</div>' +
+            '<div class="k">所属模块</div><div>' + esc(Tax.moduleName(r.moduleId) || '未分类') + '</div>' +
+            '<div class="k">标签</div><div>' + (Tax.tagChips(r.tagIds) || '<span class="sub">无</span>') + '</div>' +
             '<div class="k">关联任务</div><div>' + r.taskCount + ' 个</div><div class="k">关联缺陷</div><div>' + (r.bugCount ? r.bugCount + ' 个（未关闭 ' + r.openBugCount + '）' : '暂无') + '</div>' +
             '<div class="k">创建</div><div>' + UI.fmt(r.createdAt) + '</div><div class="k">最近更新</div><div>' + UI.fmt(r.updatedAt) + '</div></div></div>' +
             '<div class="sec-title">描述</div><div style="background:#F7F9FC;border-radius:6px;padding:10px 12px;white-space:pre-wrap;line-height:1.7">' + (esc(r.desc) || '<span class="sub">暂无描述</span>') + '</div>' +
@@ -346,7 +538,7 @@
               var doIt = function (note) {
                 API.post('/api/requirements/' + r.id + '/action', { action: op, note: note || '' }).then(function (nd) {
                   UI.toast('已' + ({ submit: '提交评审', confirm: '确认', reject: '退回', start: '开始实现', online: '上线', close: '关闭' })[op], 'ok');
-                  d.close(); ViewReq.render(document.getElementById('view'), { status: f.status, priority: f.priority, ownerId: f.ownerId, kw: f.kw });
+                  d.close(); ViewReq.render(document.getElementById('view'), curQ());
                 }, function (e) { UI.toast(e.message, 'err'); });
               };
               if (needNote) {
@@ -356,7 +548,7 @@
           });
           var ed = d.footer.querySelector('#rq-edit'); if (ed) ed.onclick = function () { d.close(); openReqModal(r); };
           var dl = d.footer.querySelector('#rq-del'); if (dl) dl.onclick = function () {
-            UI.modal({ title: '删除需求 ' + r.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复。仅无关联任务 / 缺陷 / 用例的需求可以删除。</div><div class="field"><label>请输入需求编号「' + esc(r.code) + '」确认</label><input type="text" id="rd-code" autocomplete="off"></div>', onOk: function (m) { return API.del('/api/requirements/' + r.id, { confirmCode: m.querySelector('#rd-code').value.trim() }).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewReq.render(document.getElementById('view'), {}); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
+            UI.modal({ title: '删除需求 ' + r.code, width: 460, okText: '永久删除', danger: true, body: '<div class="banner err">删除后不可恢复。仅无关联任务 / 缺陷 / 用例的需求可以删除。</div><div class="field"><label>请输入需求编号「' + esc(r.code) + '」确认</label><input type="text" id="rd-code" autocomplete="off"></div>', onOk: function (m) { return API.del('/api/requirements/' + r.id, { confirmCode: m.querySelector('#rd-code').value.trim() }).then(function () { UI.toast('已删除', 'ok'); d.close(); ViewReq.render(document.getElementById('view'), curQ()); }, function (e) { UI.toast(e.message, 'err'); return false; }); } });
           };
         });
         d.setBody('<div class="loading">加载中…</div>');

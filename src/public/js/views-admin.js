@@ -367,11 +367,11 @@
     }
     function sizeFmt(n) { return n > 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n > 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B'); }
     function draw(backups) {
-      box.innerHTML = '<div class="toolbar"><span class="sub">备份保存在部署机 data/backups/ 目录，包含账号、角色、全部项目数据与审计日志</span><span class="right"></span>' +
-        '<button class="btn" id="bk-export">导出全部数据</button><button class="btn btn-pri" id="bk-new">立即备份</button></div>' +
+      box.innerHTML = '<div class="toolbar"><span class="sub">备份保存在部署机 data/backups/ 目录，为 ZIP 归档（内含 bundle.json 与 attachments/ 附件），包含账号、角色、全部项目数据、审计日志与附件</span><span class="right"></span>' +
+        '<button class="btn" id="bk-export">导出全部数据（ZIP）</button><button class="btn btn-pri" id="bk-new">立即备份</button></div>' +
         '<div class="card">' + (backups.length ? '<table class="tbl"><thead><tr><th>文件</th><th>大小</th><th>时间</th><th>操作人</th><th style="width:140px">操作</th></tr></thead><tbody>' +
           backups.map(function (b) {
-            return '<tr><td><b>' + esc(b.file) + '</b>' + (b.note ? '<div class="sub">' + esc(b.note) + '</div>' : '') + '</td><td>' + sizeFmt(b.size) + '</td><td>' + UI.fmt(b.at) + '</td><td>' + esc(b.by || '') + '</td>' +
+            return '<tr><td><b>' + esc(b.file) + '</b>' + (b.note ? '<div class="sub">' + esc(b.note) + '</div>' : '') + (b.attachments ? '<div class="sub">含附件 ' + b.attachments + ' 个</div>' : '') + '</td><td>' + sizeFmt(b.size) + '</td><td>' + UI.fmt(b.at) + '</td><td>' + esc(b.by || '') + '</td>' +
               '<td class="acts"><button class="btn-link" data-dl="' + esc(b.id) + '">下载</button><button class="btn-link" data-restore="' + esc(b.id) + '" style="color:var(--red)">恢复</button></td></tr>';
           }).join('') + '</tbody></table>' : UI.empty('还没有备份，立即备份', '<button class="btn btn-pri btn-sm" id="bk-new2">立即备份</button>')) + '</div>';
       var bn = document.getElementById('bk-new') || document.getElementById('bk-new2');
@@ -386,7 +386,7 @@
           var bk = backups.filter(function (x) { return x.id === b.getAttribute('data-restore'); })[0];
           UI.modal({
             title: '恢复数据备份', width: 520, okText: '恢复备份', danger: true,
-            body: '<div class="banner err">恢复会用备份内容覆盖当前全部数据（账号、角色、需求、缺陷、任务、用例、日志）。建议先执行一次「立即备份」。</div>' +
+            body: '<div class="banner err">恢复会用备份内容覆盖当前全部数据（账号、角色、需求、缺陷、任务、用例、日志与附件）。建议先执行一次「立即备份」。</div>' +
               '<div class="kv"><div class="k">备份文件</div><div>' + esc(bk.file) + '</div><div class="k">备份时间</div><div>' + UI.fmt(bk.at) + '</div><div class="k">操作人</div><div>' + esc(bk.by) + '</div></div>' +
               '<div class="field" style="margin-top:12px"><label><i>*</i>请输入「恢复」二字确认</label><input type="text" id="rs-confirm" placeholder="恢复" autocomplete="off"></div>',
             onOk: function (mask) {
@@ -417,7 +417,7 @@
         '<select id="au-type">' + opts([{ v: '', t: '全部类型' }, { v: 'auth', t: '登录' }, { v: 'perm', t: '权限变更' }, { v: 'data', t: '数据变更' }, { v: 'setting', t: '设置' }], st.type) + '</select>' +
         '<input type="date" id="au-from" value="' + esc(st.from) + '"> <span class="sub">至</span> <input type="date" id="au-to" value="' + esc(st.to) + '">' +
         '<input type="text" id="au-kw" placeholder="按操作人 / 内容搜索" value="' + esc(st.kw) + '" style="width:200px">' +
-        '<button class="btn btn-sm" id="au-reset">重置</button><span class="sub right">共 ' + d.total + ' 条，不可编辑删除，保留 ≥ 180 天</span></div>' +
+        '<button class="btn btn-sm" id="au-search">查询</button><button class="btn btn-sm" id="au-reset">重置</button><button class="btn btn-sm" id="au-export">导出 CSV</button><span class="sub right">共 ' + d.total + ' 条，不可编辑删除，保留 ≥ 180 天</span></div>' +
         '<div class="card">' + (d.items.length ? '<table class="tbl"><thead><tr><th style="width:140px">时间</th><th style="width:110px">操作人</th><th style="width:90px">类型</th><th>内容</th><th style="width:120px">IP</th></tr></thead><tbody>' +
           d.items.map(function (l) {
             return '<tr><td class="sub">' + UI.fmt(l.at) + '</td><td>' + esc(l.actorName || '系统') + '</td><td><span class="tag ' + (l.type === 'auth' ? 'blue' : l.type === 'perm' ? 'orange' : l.type === 'setting' ? 'purple' : 'gray') + '">' + (typeLabel[l.type] || l.type) + '</span></td>' +
@@ -427,8 +427,12 @@
       document.getElementById('au-type').onchange = function () { st.type = this.value; st.page = 1; load(); };
       document.getElementById('au-from').onchange = function () { st.from = this.value; st.page = 1; load(); };
       document.getElementById('au-to').onchange = function () { st.to = this.value; st.page = 1; load(); };
-      document.getElementById('au-kw').onkeydown = function (e) { if (e.key === 'Enter') { st.kw = this.value.trim(); st.page = 1; load(); } };
+      var auKw = document.getElementById('au-kw');
+      var auSearch = function () { st.kw = auKw.value.trim(); st.page = 1; load(); };
+      auKw.onkeydown = function (e) { if (e.key === 'Enter') auSearch(); };
+      document.getElementById('au-search').onclick = auSearch;
       document.getElementById('au-reset').onclick = function () { st = { type: '', from: '', to: '', kw: '', page: 1, size: 20 }; load(); };
+      document.getElementById('au-export').onclick = function () { API.download('/api/audit/export', { type: st.type, from: st.from, to: st.to, kw: st.kw }); };
       var pv = document.getElementById('au-prev'), nx = document.getElementById('au-next');
       if (pv) pv.onclick = function () { st.page--; load(); };
       if (nx) nx.onclick = function () { st.page++; load(); };

@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const U = require('./util');
+const events = require('./events');
 
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
@@ -95,9 +96,11 @@ function audit(entry) {
 function notify(userId, text, kind, link) {
   if (!userId) return;
   const d = getDb();
-  d.notifications.unshift({ id: U.uid('ntf'), userId: userId, text: text, kind: kind || 'info', link: link || '', read: false, at: U.nowIso() });
+  const item = { id: U.uid('ntf'), userId: userId, text: text, kind: kind || 'info', link: link || '', read: false, at: U.nowIso() };
+  d.notifications.unshift(item);
   if (d.notifications.length > 2000) d.notifications.length = 2000;
   saveDb();
+  try { events.publish(userId, 'notify', item); } catch (e) { /* 推送失败不影响业务 */ }
 }
 function flushAllProjectCache() { Object.keys(projCache).forEach(function (k) { delete projCache[k]; }); }
 
