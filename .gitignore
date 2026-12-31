@@ -1,0 +1,11 @@
+# 运行数据与日志
+data/
+logs/
+部署结果.txt
+*.tmp
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
